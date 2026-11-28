@@ -48,6 +48,18 @@ public sealed class BrushOptionsWindow : Window
         root.Children.Add(Row("Brush.Roundness", 2, 100, tip.Roundness * 100, v => tip.Roundness = v / 100, "0'%'"));
         root.Children.Add(Row("Brush.Opacity", 5, 100, tip.Opacity * 100, v => tip.Opacity = v / 100, "0'%'"));
 
+        // tarteesh: every stroke of this brush ends in a point (off by default)
+        var taper = new CheckBox { Content = Loc.T("Taper.Auto"), IsChecked = tip.AutoTaper, Margin = new Thickness(0, 14, 0, 0) };
+        var taperRows = new StackPanel { IsEnabled = tip.AutoTaper };
+        taper.Checked += (_, _) => { tip.AutoTaper = true; taperRows.IsEnabled = true; Paint(); };
+        taper.Unchecked += (_, _) => { tip.AutoTaper = false; taperRows.IsEnabled = false; Paint(); };
+        root.Children.Add(taper);
+        root.Children.Add(new TextBlock { Text = Loc.T("Taper.Hint"), Opacity = 0.7, FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        taperRows.Children.Add(Row("Taper.Length", 10, 600, tip.TaperLength, v => tip.TaperLength = v, "0"));
+        taperRows.Children.Add(Row("Taper.Fill", 5, 90, tip.TaperFill * 100, v => tip.TaperFill = v / 100, "0'%'"));
+        taperRows.Children.Add(Row("Taper.Bend", 0, 120, tip.TaperBend * 100, v => tip.TaperBend = v / 100, "0'%'"));
+        root.Children.Add(taperRows);
+
         var buttons = new DockPanel { Margin = new Thickness(0, 18, 0, 0), LastChildFill = false };
         var ok = new Button { Content = Loc.T("Common.OK"), MinWidth = 96, Padding = new Thickness(0, 7, 0, 7), IsDefault = true };
         ok.SetResourceReference(StyleProperty, "AccentButtonStyle");
@@ -120,7 +132,14 @@ public sealed class BrushOptionsWindow : Window
             double t = i / 120.0;
             pts.Add([40 + t * 200, 62 - Math.Sin(t * Math.PI * 2) * 30, 0]);
         }
-        _preview.Children.Add(new Shapes.Path { Data = StrokeGeometry.Build(pts, tip, 4), Fill = Brushes.Black, Opacity = Math.Clamp(tip.Opacity, 0.05, 1) });
+        var shape = tip.AutoTaper
+            ? StrokeGeometry.BuildTapered(StrokeGeometry.Smooth(pts, 4), tip, new Taper
+            {
+                Length = Math.Min(tip.TaperLength * Math.Min(1, 46 / Math.Max(1, _tip.Size)), 180), Fill = tip.TaperFill, Bend = tip.TaperBend,
+                Side = TaperShape.AutoSide(pts, tip.TaperLength),
+            })
+            : StrokeGeometry.Build(pts, tip, 4);
+        _preview.Children.Add(new Shapes.Path { Data = shape, Fill = Brushes.Black, Opacity = Math.Clamp(tip.Opacity, 0.05, 1) });
         // the nib alone, at the right
         _preview.Children.Add(new Shapes.Path { Data = StrokeGeometry.Build([[272, 60, 0]], tip), Fill = new SolidColorBrush(accent) });
     }

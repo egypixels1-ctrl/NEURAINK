@@ -22,6 +22,32 @@ public static class Arabic
     public static string Clean(string text) =>
         new((text ?? "").Where(c => !(c is >= 'ً' and <= 'ٟ' or 'ٰ' or 'ـ')).ToArray());
 
+    /// <summary>
+    /// The text as it sorts in the alphabet (ا ب ت … ي): أ إ آ ٱ ء count as ا, ؤ as و, ئ ى as ي, ة as ه; tashkeel ignored.
+    /// Names that start with «ال» stay under alif, as they are written.
+    /// </summary>
+    public static string SortKey(string text)
+    {
+        var c = Clean(text).ToCharArray();
+        for (int i = 0; i < c.Length; i++)
+            c[i] = c[i] switch
+            {
+                'أ' or 'إ' or 'آ' or 'ٱ' or 'ء' => 'ا',
+                'ؤ' => 'و',
+                'ئ' or 'ى' => 'ي',
+                'ة' => 'ه',
+                _ => c[i],
+            };
+        return new string(c);
+    }
+
+    /// <summary>Compares two texts in alphabetical order (see <see cref="SortKey"/>); ties keep the written form apart.</summary>
+    public static readonly IComparer<string> Alphabetical = Comparer<string>.Create((a, b) =>
+    {
+        int r = string.CompareOrdinal(SortKey(a), SortKey(b));
+        return r != 0 ? r : string.CompareOrdinal(a, b);
+    });
+
     public static List<LetterChip> Letters(string text)
     {
         var list = new List<LetterChip>();

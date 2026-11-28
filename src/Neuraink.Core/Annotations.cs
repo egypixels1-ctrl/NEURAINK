@@ -12,7 +12,17 @@ public sealed class BrushTip
     [JsonPropertyName("roundness")] public double Roundness { get; set; } = 0.2;
     /// <summary>How opaque the strokes look while drawing (display only; saved letters are always solid black).</summary>
     [JsonPropertyName("opacity")] public double Opacity { get; set; } = 1;
-    public BrushTip Copy() => new() { Name = Name, Size = Size, Angle = Angle, Roundness = Roundness, Opacity = Opacity };
+    /// <summary>Automatic tarteesh: every stroke drawn with this brush ends in a point (like a tapered Procreate brush).</summary>
+    [JsonPropertyName("taper")] public bool AutoTaper { get; set; }
+    /// <summary>Tarteesh of new strokes: length (picture pixels), fullness and bend of the cut (see <see cref="Taper"/>).</summary>
+    [JsonPropertyName("taper_len")] public double TaperLength { get; set; } = Taper.DefaultLength;
+    [JsonPropertyName("taper_fill")] public double TaperFill { get; set; } = Taper.DefaultFill;
+    [JsonPropertyName("taper_bend")] public double TaperBend { get; set; } = Taper.DefaultBend;
+    public BrushTip Copy() => new()
+    {
+        Name = Name, Size = Size, Angle = Angle, Roundness = Roundness, Opacity = Opacity,
+        AutoTaper = AutoTaper, TaperLength = TaperLength, TaperFill = TaperFill, TaperBend = TaperBend,
+    };
 
     /// <summary>Roundness of every new brush (6 %).</summary>
     public const double DefaultRoundness = 0.06;
@@ -69,6 +79,8 @@ public sealed class Segment
     [JsonPropertyName("fidelity")] public int Fidelity { get; set; } = 4;
     /// <summary>Brush strokes: their order in the piece (1, 2, 3 …) — the calligrapher's sequence.</summary>
     [JsonPropertyName("order")] public int Order { get; set; }
+    /// <summary>Brush strokes: the tarteesh (pointed end) of the stroke; null when it ends with the plain nib.</summary>
+    [JsonPropertyName("taper")] public Taper? Taper { get; set; }
     [JsonPropertyName("entry")] public double[]? Entry { get; set; }
     [JsonPropertyName("exit")] public double[]? Exit { get; set; }
     [JsonPropertyName("entrySkipped")] public bool EntrySkipped { get; set; }
@@ -100,8 +112,9 @@ public static class DataVersion
 {
     /// <summary>1: polygons (browser version) · 2: + pen Bézier, brush strokes (x, y, pressure, ms), order, tashkeel, versions, split
     /// · 3: + stroke fidelity (smoothing) · 4: + fitted Bézier curves per stroke, artboards (handwritten pieces)
-    /// · 5: strokes fitted as a smooth spline, StreamLine, raw hand kept apart from an edited stroke.</summary>
-    public const int Schema = 5;
+    /// · 5: strokes fitted as a smooth spline, StreamLine, raw hand kept apart from an edited stroke
+    /// · 6: strokes fitted with few curves, corners kept (shrink-free smoothing + Schneider); tarteesh (tapered ends).</summary>
+    public const int Schema = 6;
     public static string Engine { get; set; } = "0.0.0";
 
     /// <summary>

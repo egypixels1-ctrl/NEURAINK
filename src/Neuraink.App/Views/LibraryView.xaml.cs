@@ -14,7 +14,17 @@ public partial class LibraryView : UserControl
         PreviewKeyDown += OnKey;
         Drop += OnDrop;
         DragOver += (_, e) => { e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; };
+        // back to the library (mouse back button, Alt + ←): the list where it was left
+        Loaded += (_, _) =>
+        {
+            if (Vm is not { } vm || vm.ScrollOffset <= 0) { _restored = true; return; }
+            Dispatcher.BeginInvoke(() => { TilesScroll.ScrollToVerticalOffset(vm.ScrollOffset); _restored = true; }, System.Windows.Threading.DispatcherPriority.Loaded);
+        };
+        Unloaded += (_, _) => _restored = false;
+        TilesScroll.ScrollChanged += (_, e) => { if (_restored && Vm is { } vm) vm.ScrollOffset = TilesScroll.VerticalOffset; };
     }
+
+    private bool _restored;
 
     private LibraryViewModel? Vm => DataContext as LibraryViewModel;
     private static LibraryTile? TileOf(object sender) => (sender as FrameworkElement)?.DataContext as LibraryTile;

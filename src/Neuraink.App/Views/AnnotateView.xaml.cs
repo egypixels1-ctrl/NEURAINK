@@ -277,6 +277,14 @@ public partial class AnnotateView : UserControl
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
         var mods = Keyboard.Modifiers;
+        if (_stroking && (mods & ModifierKeys.Control) != 0 && _vm != null)
+        {
+            // Ctrl + wheel while drawing: the tarteesh (how long the pointed end is)
+            var len = _vm.AdjustLiveTaper(e.Delta > 0 ? 1 : -1);
+            Flash(Loc.F("Taper.Flash", len.ToString("0")), e.GetPosition(Overlay));
+            e.Handled = true;
+            return;
+        }
         if (_xDown && _vm != null)
         {
             // X + wheel: the brush size (bigger steps on big brushes)
@@ -391,6 +399,7 @@ public partial class AnnotateView : UserControl
                 return;
             }
             _vm.BeginStroke(p, Pressure(e));
+            if (_zoom < 0.5) _vm.LowZoomHint();
             Overlay.CaptureMouse();
             _stroking = true;
             e.Handled = true;
@@ -430,6 +439,7 @@ public partial class AnnotateView : UserControl
         }
         if (_vm.IsCurvatureMode)
         {
+            if (_taperDrag != null && e.LeftButton == MouseButtonState.Pressed) { _vm.MoveTaper(_taperDrag, p); return; }
             if (_curvDrag >= 0 && e.LeftButton == MouseButtonState.Pressed) _vm.MoveCurvPoint(_curvDrag, _vm.Snap(p, 6 / _zoom));
             else DrawLive();
             return;
@@ -447,7 +457,14 @@ public partial class AnnotateView : UserControl
             else _vm.MoveFitHandle(fe.K, fe.Part == "out", p, (Keyboard.Modifiers & ModifierKeys.Alt) != 0);
             return;
         }
-        if (_stroking && e.LeftButton == MouseButtonState.Pressed) { _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom); return; }
+        if (_stroking && e.LeftButton == MouseButtonState.Pressed)
+        {
+            // Ctrl held: the end of the stroke follows the mouse (smart smoothing), the point kept
+            if (_vm.IsGrabbingTip || (Keyboard.Modifiers & ModifierKeys.Control) != 0) { _vm.GrabTip(p); return; }
+            foreach (var q in Between(p)) _vm.ExtendStroke(q, Pressure(e), 0.6 / _zoom);
+            _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom);
+            return;
+        }
         if (_vm.IsBrushTool) { DrawLive(); return; }   // nib preview follows the mouse
         if (_dragNode != null && e.LeftButton == MouseButtonState.Pressed)
         {
@@ -455,6 +472,28 @@ public partial class AnnotateView : UserControl
             return;
         }
         DrawLive();   // rubber band and pen cursor follow the mouse
+    }
+
+    private readonly Point[] _between = new Point[64];
+
+    /// <summary>
+    /// The mouse positions Windows saw since the last move (a fast hand skips many of them): the stroke gets every one,
+    /// so quick curves keep their shape. Only those between the stroke's last point and the mouse, in order.
+    /// </summary>
+    private List<Point> Between(Point p)
+    {
+        var res = new List<Point>();
+        if (_vm == null || _vm.CurrentStroke.Count == 0) return res;
+        int n;
+        try { n = Mouse.GetIntermediatePoints(Overlay, _between); } catch { n = -1; }
+        if (n <= 1) return res;
+        var last = new Point(_vm.CurrentStroke[^1][0], _vm.CurrentStroke[^1][1]);
+        var pts = _between.Take(Math.Min(n, _between.Length)).ToList();
+        if ((pts[0] - last).Length > (pts[^1] - last).Length) pts.Reverse();
+        double reach = (p - last).Length + 2 / _zoom;
+        foreach (var q in pts)
+            if ((q - p).Length >= 0.3 / _zoom && (q - last).Length <= reach) res.Add(q);
+        return res;
     }
 
     private void OnOverlayUp(object sender, MouseButtonEventArgs e)
@@ -466,6 +505,7 @@ public partial class AnnotateView : UserControl
         }
         if (_fitEdit != null) { _fitEdit = null; _vm?.EndFitEdit(); }
         if (_curvDrag >= 0) { _curvDrag = -1; _vm?.EndCurvEdit(); }
+        if (_taperDrag != null) { var part = _taperDrag; _taperDrag = null; _vm?.EndTaperEdit(part); }
         if (_vm?.IsSelectMode == true) SelectUp(e.GetPosition(Overlay));
         if (_knife != null)
         {
@@ -834,6 +874,7 @@ public partial class AnnotateView : UserControl
 
     // ------------------------------------------------------------------ Curvature tool (Shift+~)
     private int _curvDrag = -1;
+    private string? _taperDrag;
 
     private void CurvatureDown(Point p, MouseButtonEventArgs e)
     {
@@ -843,6 +884,15 @@ public partial class AnnotateView : UserControl
         {
             if (vm.IsOnFirstCurvPoint(p, 8 / _zoom)) { vm.FinishCurvDraft(close: true); return; }
             if (e.ClickCount >= 2) vm.CornerLastCurvPoint(); else vm.AddCurvPoint(p, false);
+            return;
+        }
+        if (vm.SelectedStroke != null && vm.HitTaper(p, 7 / _zoom) is { } part)
+        {
+            // the point of the letter (tarteesh): its end, where its cut starts, its cut's two handles
+            if (part == "D" && (Keyboard.Modifiers & ModifierKeys.Alt) != 0) { vm.FlipTaperSide(); return; }
+            vm.BeginTaperEdit(part);
+            _taperDrag = part;
+            Overlay.CaptureMouse();
             return;
         }
         if (vm.SelectedStroke is { } sel)
@@ -868,8 +918,23 @@ public partial class AnnotateView : UserControl
     private void OnLiveStroke()
     {
         if (_vm == null || _sweep == null || _livePath == null) { DrawLive(); return; }
+        if (_vm.LiveTapered)
+        {
+            // with a point (or its end dragged) the stroke is drawn whole — at most once a frame
+            if (_liveRebuild) return;
+            _liveRebuild = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                _liveRebuild = false;
+                if (_vm?.LiveTapered == true && _livePath != null) _livePath.Data = _vm.LiveTaperGeometry();
+            }, System.Windows.Threading.DispatcherPriority.Render);
+            return;
+        }
+        if (!ReferenceEquals(_livePath.Data, _sweep.Group)) { DrawLive(); return; }
         for (int i = _sweep.Count; i < _vm.CurrentStroke.Count; i++) _sweep.Add(_vm.CurrentStroke[i]);
     }
+
+    private bool _liveRebuild;
 
     // ------------------------------------------------------------------ Brushes panel
     private void OnBrushClick(object sender, MouseButtonEventArgs e)
@@ -1120,6 +1185,7 @@ public partial class AnnotateView : UserControl
                         else Dot(a.X, a.Y, 3.8 * px, fill, px * 0.75, accent);
                     }
                 }
+                if (curv) TaperHandles(sel, px);
                 void Handle(Point a, Point h)
                 {
                     if ((h - a).Length < 0.5 * px) return;
@@ -1145,6 +1211,18 @@ public partial class AnnotateView : UserControl
                 Overlay.Children.Add(new Shapes.Line { Y1 = -h, Y2 = 2 * h, X1 = _vm.GuidesV[i], X2 = _vm.GuidesV[i], Stroke = gsel ? gs : gb, StrokeThickness = (gsel ? 1.6 : 1) * px, IsHitTestVisible = false });
             }
         }
+        // Scissors / Knife: the picked strokes show their path and anchors (where a cut keeps the curves as they are)
+        if ((_vm.IsScissorsMode || _vm.IsKnifeMode) && _vm.CutTargets.Count > 0)
+            foreach (var cs in _vm.CutTargets)
+            {
+                if (cs.Fit is not { Count: > 0 } cf || !_vm.Ann.Segments.Contains(cs)) continue;
+                Overlay.Children.Add(new Shapes.Path { Data = Spine(cf), Stroke = ab, StrokeThickness = 1 * px, IsHitTestVisible = false });
+                for (int k = 0; k <= cf.Count; k++)
+                {
+                    var a = AnnotateViewModel.AnchorOf(cf, k);
+                    Square(a.X, a.Y, 3.5 * px, Colors.White, accent, px);
+                }
+            }
         // the last cut (Scissors / Knife): a small mark
         if (_vm.LastCut is { } lc)
         {
@@ -1168,6 +1246,38 @@ public partial class AnnotateView : UserControl
                         if (!(hx == 0.5 && hy == 0.5)) Square(b.X + b.Width * hx, b.Y + b.Height * hy, 3.5 * px, Colors.White, accent, px);
             }
         }
+    }
+
+    /// <summary>
+    /// The point of the picked stroke with the Curvature tool: the cut curve (violet) and the edge it replaces (dashed), the
+    /// diamond where the cut starts, the two handles of the cut, and a blue square at the end of the stroke.
+    /// </summary>
+    private void TaperHandles(Segment sel, double px)
+    {
+        if (_vm?.TaperHandlesOf(sel) is not { } h) return;
+        var violet = Color.FromRgb(0x7F, 0x77, 0xDD);
+        var deep = Color.FromRgb(0x53, 0x4A, 0xB7);
+        if (h.Shape is { } sh)
+        {
+            var removed = new Shapes.Polyline { Stroke = new SolidColorBrush(Color.FromArgb(150, violet.R, violet.G, violet.B)), StrokeThickness = 1 * px, StrokeDashArray = new DoubleCollection { 4, 3 }, IsHitTestVisible = false };
+            foreach (var q in sh.Removed) removed.Points.Add(new Point(q.X, q.Y));
+            Overlay.Children.Add(removed);
+            var cut = new Shapes.Polyline { Stroke = new SolidColorBrush(violet), StrokeThickness = 2 * px, IsHitTestVisible = false };
+            foreach (var q in sh.Cut) cut.Points.Add(new Point(q.X, q.Y));
+            Overlay.Children.Add(cut);
+            if (h.H1 is { } h1) { Overlay.Children.Add(new Shapes.Line { X1 = h.D.X, Y1 = h.D.Y, X2 = h1.X, Y2 = h1.Y, Stroke = new SolidColorBrush(deep), StrokeThickness = 1 * px, IsHitTestVisible = false }); Dot(h1.X, h1.Y, 4.5 * px, Colors.White, px * 0.75, deep); }
+            if (h.H2 is { } h2 && h.P is { } pp) { Overlay.Children.Add(new Shapes.Line { X1 = pp.X, Y1 = pp.Y, X2 = h2.X, Y2 = h2.Y, Stroke = new SolidColorBrush(deep), StrokeThickness = 1 * px, IsHitTestVisible = false }); Dot(h2.X, h2.Y, 4.5 * px, Colors.White, px * 0.75, deep); }
+        }
+        // the end of the stroke: drag it, the stroke follows smoothly
+        Square(h.T.X, h.T.Y, 4.5 * px, Color.FromRgb(0x37, 0x8A, 0xDD), Colors.White, px);
+        // where the cut starts: a diamond
+        double r = 6.5 * px;
+        var diamond = new Shapes.Polygon
+        {
+            Points = new PointCollection { new(h.D.X, h.D.Y - r), new(h.D.X + r, h.D.Y), new(h.D.X, h.D.Y + r), new(h.D.X - r, h.D.Y) },
+            Fill = Brushes.White, Stroke = new SolidColorBrush(deep), StrokeThickness = 1.5 * px, IsHitTestVisible = false,
+        };
+        Overlay.Children.Add(diamond);
     }
 
     private static PathGeometry Spine(List<double[]> fit)
@@ -1195,10 +1305,12 @@ public partial class AnnotateView : UserControl
         {
             var c = _vm.BrushColor;
             _sweep = new StrokeGeometry.NibSweep(_vm.Tip);
-            foreach (var q in _vm.CurrentStroke) _sweep.Add(q);
+            Geometry data;
+            if (_vm.LiveTapered) data = _vm.LiveTaperGeometry();
+            else { foreach (var q in _vm.CurrentStroke) _sweep.Add(q); data = _sweep.Group; }
             _livePath = new Shapes.Path
             {
-                Data = _sweep.Group,
+                Data = data,
                 Fill = new SolidColorBrush(Color.FromArgb((byte)(255 * Math.Clamp(_vm.Tip.Opacity, 0.05, 1)), c.R, c.G, c.B)),
                 IsHitTestVisible = false,
             };
@@ -1248,6 +1360,18 @@ public partial class AnnotateView : UserControl
             target.Add(gn == 'h'
                 ? new Shapes.Line { X1 = -w, X2 = 2 * w, Y1 = _guideNewPos, Y2 = _guideNewPos, Stroke = new SolidColorBrush(Color.FromRgb(0x29, 0xB6, 0xF6)), StrokeThickness = px, IsHitTestVisible = false }
                 : new Shapes.Line { Y1 = -h, Y2 = 2 * h, X1 = _guideNewPos, X2 = _guideNewPos, Stroke = new SolidColorBrush(Color.FromRgb(0x29, 0xB6, 0xF6)), StrokeThickness = px, IsHitTestVisible = false });
+        }
+        // Scissors: where a click would cut — the anchor near the mouse lit, or a mark on the path
+        if (_vm.IsScissorsMode && _mouse is { } sm && !_space && _vm.CutPreview(sm, 6 * px, 8 * px) is { } cp)
+        {
+            if (cp.OnAnchor) Square(cp.At.X, cp.At.Y, 4.5 * px, Accent, Colors.White, px, target);
+            else
+            {
+                double r = 5 * px;
+                var mark = new SolidColorBrush(Accent);
+                target.Add(new Shapes.Line { X1 = cp.At.X - r, Y1 = cp.At.Y - r, X2 = cp.At.X + r, Y2 = cp.At.Y + r, Stroke = mark, StrokeThickness = 1.5 * px, IsHitTestVisible = false });
+                target.Add(new Shapes.Line { X1 = cp.At.X - r, Y1 = cp.At.Y + r, X2 = cp.At.X + r, Y2 = cp.At.Y - r, Stroke = mark, StrokeThickness = 1.5 * px, IsHitTestVisible = false });
+            }
         }
         // Knife: the line being drawn
         if (_knife is { Count: > 1 } kl)

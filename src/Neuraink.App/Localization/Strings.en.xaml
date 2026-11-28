@@ -62,7 +62,7 @@
     <sys:String x:Key="Ann.Segs">Regions</sys:String>
     <sys:String x:Key="Ann.Keys">Shortcuts</sys:String>
     <sys:String x:Key="Ann.Save">Save &amp; next</sys:String>
-    <sys:String x:Key="Ann.Skip">Skip</sys:String>
+    <sys:String x:Key="Ann.Skip">Next</sys:String>
     <sys:String x:Key="Ann.Reject">Reject</sys:String>
     <sys:String x:Key="Ann.Prev">Previous</sys:String>
     <sys:String x:Key="Ann.Clear">Clear all</sys:String>
@@ -279,4 +279,12 @@
     <sys:String x:Key="Lib.AddHow">Add a whole folder of pieces, or some files?</sys:String>
     <sys:String x:Key="Lib.AddFolder">A folder</sys:String>
     <sys:String x:Key="Lib.AddFiles">Files</sys:String>
+    <sys:String x:Key="Taper.Flash">Tarteesh {0} px</sys:String>
+    <sys:String x:Key="Taper.Auto">Tarteesh — pointed end, by itself</sys:String>
+    <sys:String x:Key="Taper.Hint">Every stroke of this brush ends in a point. While drawing, Ctrl + wheel sets the point on any brush, and with Ctrl held the mouse drags the end.</sys:String>
+    <sys:String x:Key="Taper.Length">Length</sys:String>
+    <sys:String x:Key="Taper.Fill">Fullness</sys:String>
+    <sys:String x:Key="Taper.Bend">Tip curve</sys:String>
+    <sys:String x:Key="Brush.LowZoom">Drawing below 50 % zoom: the hand covers few screen pixels and the stroke loses detail. Zoom in to 100 % for the best strokes.</sys:String>
+    <sys:String x:Key="Lib.SortAlpha">Alphabetical (ا → ي)</sys:String>
 </ResourceDictionary>

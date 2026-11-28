@@ -851,12 +851,27 @@ public sealed partial class AnnotateViewModel : ObservableObject
         _board.RefX = (_board.Width - img.PixelWidth * sc) / 2;
         _board.RefY = (_board.Height - img.PixelHeight * sc) / 2;
         Reference = img;
-        AdjustReference = true;
+        AdjustReference = false;
         SaveBoard(now: true);
         NotifyReference();
+        // like placing a picture in Illustrator: the Selection tool, the picture picked with its box (move, scale at once);
+        // any tool picked after lets it go and works straight away
+        SelectReferencePicture();
     }
 
-    [RelayCommand] private void ToggleAdjustReference() => AdjustReference = HasReference && !AdjustReference;
+    /// <summary>The picture of the artboard picked with the Selection tool (the old "adjust" mode is gone: it held every click).</summary>
+    [RelayCommand] private void ToggleAdjustReference() { if (HasReference) SelectReferencePicture(); }
+
+    private void SelectReferencePicture()
+    {
+        AdjustReference = false;
+        EditMode = "select";
+        Selection.Clear();
+        SelectedOrder = 0;
+        ReferenceSelected = true;
+        NotifyModeButtons();
+        Redraw?.Invoke();
+    }
 
     public void MoveReference(Vector by)
     {
@@ -1189,6 +1204,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (Item == null || !IsBrushTool) return;
         Checkpoint();
         CurrentStroke.Clear();
+        ResetLiveTaper();
         _strokeClock.Restart();
         CurrentStroke.Add([Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(pressure, 3), 0]);
         Redraw?.Invoke();
@@ -1197,7 +1213,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>The stroke follows the hand exactly while drawing (no lag); it is smoothed when the hand leaves the paper.</summary>
     public void ExtendStroke(Point p, double pressure, double minStep)
     {
-        if (CurrentStroke.Count == 0) return;
+        if (CurrentStroke.Count == 0 || IsGrabbingTip) return;
         var last = CurrentStroke[^1];
         if (Math.Abs(p.X - last[0]) + Math.Abs(p.Y - last[1]) < minStep) return;
         CurrentStroke.Add([Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(pressure, 3), _strokeClock.ElapsedMilliseconds]);
@@ -1215,7 +1231,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         CurrentStroke.Clear();
         double smoothing = Math.Clamp(StreamLine / 100.0, 0, 1);
         // a part of the selected stroke drawn again (like Illustrator "Edit Selected Paths")
-        if (SelectedStroke is { } sel && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { Refresh(); return; }
+        if (SelectedStroke is { } sel && _grabFrom == null && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { ResetLiveTaper(); Refresh(); return; }
         List<double[]>? fit = null;
         try { fit = pts.Count >= 2 ? StrokeGeometry.Fit(pts, zoom, Fidelity, smoothing) : null; } catch { fit = null; }
         var made = NewStroke();
@@ -1225,8 +1241,10 @@ public sealed partial class AnnotateViewModel : ObservableObject
             made.StreamLine = (int)StreamLine;
             made.Stroke = pts;
             made.Fit = fit;
+            try { ApplyLiveTaper(made, pts); } catch { }
             Ann.Segments.Add(made);
         }
+        ResetLiveTaper();
         SelectedOrder = 0;
         Refresh();
     }
@@ -1414,7 +1432,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (joined.Count < 2) return false;
         sel.Raw ??= sel.Stroke;
         sel.Stroke = joined;
-        try { sel.Fit = StrokeGeometry.Fit(joined, zoom, Fidelity); } catch { sel.Fit = null; }
+        try { sel.Fit = StrokeGeometry.Fit(joined, zoom, Fidelity, Math.Clamp(StreamLine / 100.0, 0, 1)); } catch { sel.Fit = null; }
         sel.Edited = true;
         return true;
     }
@@ -1472,7 +1490,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         Refresh();
     }
 
-    [RelayCommand] private void SetTool(string? key) { if (key != null) Tool = key; }
+    /// <summary>A tool picked in the Tools panel: it works at once (a picked drawing or picture is let go).</summary>
+    [RelayCommand] private void SetTool(string? key) { if (key == null) return; EditMode = ""; Tool = key; NotifyModeButtons(); }
 
     [RelayCommand] private void DeleteSegment(SegmentRow? row)
     {

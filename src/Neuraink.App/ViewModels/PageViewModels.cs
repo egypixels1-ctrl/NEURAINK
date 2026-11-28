@@ -102,7 +102,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private string _filter = "all";        // all | todo | done | rejected
     [ObservableProperty] private bool _singleWord;
-    [ObservableProperty] private int _sortIndex;                 // 0 frequent, 1 best, 2 file order, 3 added last
+    [ObservableProperty] private int _sortIndex;                 // 0 alphabetical (ا → ي), 1 frequent, 2 best, 3 file order, 4 added last
     [ObservableProperty] private string _countText = "";
     [ObservableProperty] private bool _hasMore;
     [ObservableProperty] private bool _isEmpty;
@@ -111,6 +111,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _busyText = "";
     public bool HasSelection => SelectedCount > 0;
+    /// <summary>Where the list was scrolled to (kept when another page is shown and the library comes back).</summary>
+    public double ScrollOffset { get; set; }
     public string SelectedText => Loc.F("Lib.Selected", SelectedCount);
     partial void OnSelectedCountChanged(int value) { OnPropertyChanged(nameof(HasSelection)); OnPropertyChanged(nameof(SelectedText)); }
 
@@ -145,10 +147,11 @@ public sealed partial class LibraryViewModel : ObservableObject
         };
         items = SortIndex switch
         {
-            1 => items.OrderBy(i => i.Tier.Length == 0).ThenByDescending(i => i.Freq).ThenBy(i => i.Id),
-            2 => items.OrderBy(i => i.Id),
-            3 => items.OrderByDescending(i => i.IsArtboard ? 0 : i.Id),   // the pieces added last first
-            _ => items.OrderBy(i => !i.IsArtboard).ThenByDescending(i => i.Freq).ThenBy(i => i.Text, StringComparer.Ordinal).ThenBy(i => i.Id),
+            1 => items.OrderBy(i => !i.IsArtboard).ThenByDescending(i => i.Freq).ThenBy(i => i.Text, StringComparer.Ordinal).ThenBy(i => i.Id),
+            2 => items.OrderBy(i => i.Tier.Length == 0).ThenByDescending(i => i.Freq).ThenBy(i => i.Id),
+            3 => items.OrderBy(i => i.Id),
+            4 => items.OrderByDescending(i => i.IsArtboard ? 0 : i.Id),   // the pieces added last first
+            _ => items.OrderBy(i => i.Text, Arabic.Alphabetical).ThenBy(i => i.Id),   // ا … ي (أ إ آ under ا)
         };
         _matches = items.ToList();
         CountText = Loc.F("Lib.Count", _matches.Count.ToString("N0"));
@@ -218,7 +221,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     public Task AddFiles(IReadOnlyList<string> files) => files.Count == 0 ? Task.CompletedTask : _main.AddToLibrary(false, files);
 
     /// <summary>After adding: the pieces added last first, nothing filtered.</summary>
-    public void ShowAddedLast() { Search = ""; Filter = "all"; SortIndex = 3; Reload(); }
+    public void ShowAddedLast() { Search = ""; Filter = "all"; SortIndex = 4; Reload(); }
 
     // ---- the style folders (Library\diwani, Library\thuluth …): which one is shown
     public List<StyleOption> Styles => _main.StyleFolders.Select(f => new StyleOption(f, MainViewModel.StyleDisplay(f))).ToList();

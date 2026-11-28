@@ -159,10 +159,39 @@ public sealed partial class MainViewModel : ObservableObject
             };
     }
 
+    // ---- page history, like Windows: the mouse's back / forward buttons and Alt + ← / → (the drawing is not undone)
+    private readonly Stack<NavItem> _back = new(), _forward = new();
+    private NavItem? _shownNav;
+    private bool _historyMove;
+
+    public bool GoBack()
+    {
+        if (_back.Count == 0) return false;
+        if (_shownNav != null) _forward.Push(_shownNav);
+        _historyMove = true;
+        try { SelectedNav = _back.Pop(); } finally { _historyMove = false; }
+        return true;
+    }
+
+    public bool GoForward()
+    {
+        if (_forward.Count == 0) return false;
+        if (_shownNav != null) _back.Push(_shownNav);
+        _historyMove = true;
+        try { SelectedNav = _forward.Pop(); } finally { _historyMove = false; }
+        return true;
+    }
+
     partial void OnSelectedNavChanged(NavItem? value)
     {
         if (value == null) return;
         if (value.IsSoon) return;
+        if (!_historyMove && _shownNav != null && _shownNav != value)
+        {
+            _back.Push(_shownNav);
+            _forward.Clear();
+        }
+        _shownNav = value;
         var page = value.Page();
         if (page == Dashboard) Dashboard.Refresh();
         if (page == LettersPage) LettersPage.Refresh();

@@ -194,7 +194,11 @@ public static class StrokeGeometry
     /// The smoothing applied when the hand leaves the paper, 0 … 1 (like the Illustrator Paintbrush): the path is evened out
     /// (a Gaussian up to 10 screen pixels wide, cusps kept) and fitted with fewer, longer curves. Nothing lags while drawing.
     /// </param>
-    public static List<double[]> Fit(IReadOnlyList<double[]> raw, double zoom, int fidelity, double smoothing = 0)
+    public static List<double[]> Fit(IReadOnlyList<double[]> raw, double zoom, int fidelity, double smoothing = 0) =>
+        StrokeFit.Fit(raw, zoom, smoothing);
+
+    /// <summary>The previous fitting (0.8): kept for comparison in the lab; not used.</summary>
+    internal static List<double[]> FitOld(IReadOnlyList<double[]> raw, double zoom, int fidelity, double smoothing = 0)
     {
         var res = new List<double[]>();
         var q = Resample(raw, 1.0);
@@ -478,18 +482,46 @@ public static class StrokeGeometry
         return outp;
     }
 
-    /// <summary>The shape of a saved stroke: its fitted curves when it has them, else its raw points smoothed.</summary>
     /// <summary>
-    /// The shape of a stroke, kept until the stroke changes (its curves, points or brush): the picture is drawn again at every
-    /// move of the mouse, and building every stroke again each time made the brush lag.
+    /// The shape of a stroke, kept until the stroke changes (its curves, points, brush or tarteesh): the picture is drawn again
+    /// at every move of the mouse, and building every stroke again each time made the brush lag.
     /// </summary>
     public static Geometry ForSegment(Segment s)
     {
         var key = KeyOf(s);
         if (Cache.TryGetValue(s, out var hit) && hit.Key == key) return hit.Geometry;
-        var g = s.Fit is { Count: > 0 } f ? Build(SampleFit(f), s.Brush!, 0) : Build(s.Stroke!, s.Brush!, s.Fidelity);
+        Geometry g;
+        if (s.Fit is { Count: > 0 } f)
+            g = s.Taper is { Length: > 0 } t ? BuildTapered(SampleFit(f), s.Brush!, t) : Build(SampleFit(f), s.Brush!, 0);
+        else g = Build(s.Stroke!, s.Brush!, s.Fidelity);
         Cache.AddOrUpdate(s, new Cached(key, g));
         return g;
+    }
+
+    /// <summary>
+    /// A stroke with a tarteesh: the nib swept up to where the cut starts, then the end closed by the kept edge and the cut
+    /// curve (one smooth curve into a sharp point), like a letter cut with the pen tool in Illustrator.
+    /// </summary>
+    public static Geometry BuildTapered(IReadOnlyList<double[]> spine, BrushTip tip, Taper taper)
+    {
+        var shape = TaperShape.Build(spine, tip.Size, tip.Angle, tip.Roundness, taper);
+        if (shape == null) return Build(spine, tip, 0);
+        var sweep = new NibSweep(tip);
+        for (int i = 0; i <= shape.J && i < spine.Count; i++) sweep.Add(spine[i]);
+        var pts = new List<Point>(shape.Kept.Count + shape.Cut.Count);
+        foreach (var k in shape.Kept) pts.Add(new Point(k.X, k.Y));
+        for (int i = shape.Cut.Count - 1; i >= 0; i--) pts.Add(new Point(shape.Cut[i].X, shape.Cut[i].Y));
+        if (Math.Sign(SignedArea(pts)) != EllipseTurn) pts.Reverse();
+        var end = new StreamGeometry();
+        using (var g = end.Open())
+        {
+            g.BeginFigure(pts[0], true, true);
+            g.PolyLineTo(pts.Skip(1).ToList(), true, true);
+        }
+        end.Freeze();
+        sweep.Group.Children.Add(end);
+        sweep.Group.Freeze();
+        return sweep.Group;
     }
 
     private sealed record Cached(string Key, Geometry Geometry);
@@ -505,7 +537,8 @@ public static class StrokeGeometry
             foreach (var v in list) { foreach (var x in v) { sum += x; wsum += x * (++i % 7 + 1); } n++; }
         }
         var t = s.Brush;
-        return string.Create(CultureInfo.InvariantCulture, $"{n}|{sum:R}|{wsum:R}|{t?.Size}|{t?.Angle}|{t?.Roundness}|{s.Fidelity}");
+        var tp = s.Taper;
+        return string.Create(CultureInfo.InvariantCulture, $"{n}|{sum:R}|{wsum:R}|{t?.Size}|{t?.Angle}|{t?.Roundness}|{s.Fidelity}|{tp?.Length:R}|{tp?.Fill:R}|{tp?.Bend:R}|{tp?.Side}");
     }
 
     /// <summary>All the strokes of a letter as one filled outline (overlaps merged).</summary>

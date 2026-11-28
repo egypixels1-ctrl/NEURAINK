@@ -68,8 +68,73 @@ public partial class App : Application
                     vm.OpenAnnotate(board.Id);
                     var refPic = vm.Library.Items.Select(i => vm.FullPath(i.Png)).FirstOrDefault(File.Exists);
                     if (refPic != null) vm.Annotate.SetReference(refPic);
-                    vm.Annotate.AdjustReference = false;
+                    // the picture just placed must not hold the tools: the brush draws at once
                     DemoBrush(vm.Annotate);
+                    Check(!vm.Annotate.AdjustReference && !vm.Annotate.IsSelectMode && vm.Annotate.Ann.Segments.Count(x => x.Kind == "stroke") >= 2,
+                        "artboard: the brush did not draw after the reference picture was placed");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "artboard-reference":
+                // a reference picture just placed: picked with the Selection tool and its box (like Illustrator), no old adjust mode
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (vm.NewArtboard("ايمان", 1200, 1200) is not { } board) return;
+                    vm.OpenAnnotate(board.Id);
+                    var refPic = vm.Library.Items.Select(i => vm.FullPath(i.Png)).FirstOrDefault(File.Exists);
+                    if (refPic == null) return;
+                    vm.Annotate.SetReference(refPic);
+                    Check(vm.Annotate.IsSelectMode && vm.Annotate.ReferenceSelected && !vm.Annotate.AdjustReference,
+                        "artboard-reference: the picture is not picked with the Selection tool");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "tarteesh":
+                // tarteesh: a «د» drawn, Ctrl + wheel for its point, Ctrl + drag moving its end; then its handles (Curvature)
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    if (a.Image is not { } img) return;
+                    double w = img.PixelWidth, h = img.PixelHeight, sc = Math.Min(w / 300, h / 470) * 0.9;
+                    double ox = (w - 300 * sc) / 2, oy = (h - 470 * sc) / 2;
+                    a.SetToolByKey(6);
+                    a.PictureOpacity = 45;
+                    a.BrushSize = 36 * sc;
+                    double[][] dal = [[134, 46], [160, 74], [188, 108], [212, 146], [228, 190], [236, 240], [232, 290], [214, 333], [184, 366], [146, 389], [104, 403], [66, 411], [34, 416]];
+                    Point P(double x, double y) => new(ox + x * sc, oy + y * sc);
+                    a.BeginStroke(P(dal[0][0], dal[0][1]), 0);
+                    for (int i = 1; i < dal.Length; i++)
+                        for (int k = 1; k <= 10; k++)
+                        {
+                            double t = k / 10.0;
+                            a.ExtendStroke(P(dal[i - 1][0] + (dal[i][0] - dal[i - 1][0]) * t + Math.Sin(k * 1.9 + i) * 0.6,
+                                             dal[i - 1][1] + (dal[i][1] - dal[i - 1][1]) * t + Math.Cos(k * 1.3 + i) * 0.6), 0, 0.5);
+                        }
+                    for (int k = 0; k < 9; k++) a.AdjustLiveTaper(1);
+                    var end = P(34, 416);
+                    a.GrabTip(end);
+                    a.GrabTip(new Point(end.X - 4 * sc, end.Y + 10 * sc));
+                    a.EndStroke(stay: true, zoom: 1);
+                    var made = a.Ann.Segments.LastOrDefault(x => x.Kind == "stroke");
+                    Check(made?.Taper is { Length: > 2 }, "tarteesh: the stroke has no tarteesh");
+                    a.UseCurvature();
+                    a.SelectStroke(made);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "scissors-anchors":
+                // a stroke picked, then the Scissors: its anchors show by themselves
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    DemoBrush(vm.Annotate);
+                    var a = vm.Annotate;
+                    a.UseSelect();
+                    if (a.Ann.Segments.FirstOrDefault(x => x.Kind == "stroke") is { } st)
+                    {
+                        var b = AnnotateViewModel.ShapeOf(st).Bounds;
+                        a.SelectIn(b, false);
+                    }
+                    a.UseScissors();
+                    Check(a.CutTargets.Count > 0, "scissors-anchors: no anchors shown with the Scissors");
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "tabs":
@@ -187,6 +252,16 @@ public partial class App : Application
                     foreach (var t in vm.LibraryPage.Tiles.Skip(1).Take(2)) t.IsSelected = true;
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "brush-options-taper":
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    vm.Annotate.SetToolByKey(6);
+                    var t = vm.Annotate.Tip.Copy();
+                    t.AutoTaper = true;
+                    new Views.BrushOptionsWindow(t, false) { Owner = window }.Show();
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "brush-options":
                 vm.Go(vm.Annotate);
                 Dispatcher.BeginInvoke(() =>
@@ -201,6 +276,18 @@ public partial class App : Application
                     DispatcherPriority.ContextIdle);
                 break;
         }
+    }
+
+    /// <summary>A check of the screenshot test: written to error.log (printed by the build) when it fails.</summary>
+    private static void Check(bool ok, string what)
+    {
+        if (ok) return;
+        try
+        {
+            Directory.CreateDirectory(SettingsStore.Folder);
+            File.AppendAllText(Path.Combine(SettingsStore.Folder, "error.log"), $"[{DateTime.Now:u}] CHECK FAILED: {what}\n");
+        }
+        catch { }
     }
 
     private static void DemoSegments(AnnotateViewModel a)

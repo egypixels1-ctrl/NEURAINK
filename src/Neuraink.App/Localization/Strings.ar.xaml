@@ -62,7 +62,7 @@
     <sys:String x:Key="Ann.Segs">المناطق المحددة</sys:String>
     <sys:String x:Key="Ann.Keys">اختصارات</sys:String>
     <sys:String x:Key="Ann.Save">حفظ والتالي</sys:String>
-    <sys:String x:Key="Ann.Skip">تخطٍ</sys:String>
+    <sys:String x:Key="Ann.Skip">التالي</sys:String>
     <sys:String x:Key="Ann.Reject">استبعاد</sys:String>
     <sys:String x:Key="Ann.Prev">السابق</sys:String>
     <sys:String x:Key="Ann.Clear">مسح الكل</sys:String>
@@ -279,4 +279,12 @@
     <sys:String x:Key="Lib.AddHow">إضافة مجلد كامل من المخطوطات، أم ملفات محددة؟</sys:String>
     <sys:String x:Key="Lib.AddFolder">مجلد</sys:String>
     <sys:String x:Key="Lib.AddFiles">ملفات</sys:String>
+    <sys:String x:Key="Taper.Flash">ترتيش {0} px</sys:String>
+    <sys:String x:Key="Taper.Auto">ترتيش تلقائي — نهاية مدببة</sys:String>
+    <sys:String x:Key="Taper.Hint">كل ضربة بهذه الفرشاة تنتهي بنهاية مدببة. أثناء الرسم يضبط Ctrl + عجلة الماوس الترتيش لأي فرشاة، ومع Ctrl يسحب الماوس طرف الحرف.</sys:String>
+    <sys:String x:Key="Taper.Length">الطول</sys:String>
+    <sys:String x:Key="Taper.Fill">امتلاء القص</sys:String>
+    <sys:String x:Key="Taper.Bend">انحناء الطرف</sys:String>
+    <sys:String x:Key="Brush.LowZoom">ترسم والتكبير أقل من 50%: تتحرك يدك على بكسلات قليلة فتفقد الضربة تفاصيلها. كبّر إلى 100% لأفضل ضربات.</sys:String>
+    <sys:String x:Key="Lib.SortAlpha">أبجديًا (ا ← ي)</sys:String>
 </ResourceDictionary>

@@ -21,12 +21,56 @@ public sealed partial class AnnotateViewModel
     /// <summary>The + of the studio: a folder of pieces added to a style folder of the library.</summary>
     [RelayCommand] private Task AddToLibrary() => _main.AddToLibrary(folder: true);
 
+    /// <summary>The strokes whose anchors show with the Scissors / Knife (picked before the tool was chosen; their pieces after a cut).</summary>
+    public List<Segment> CutTargets { get; } = [];
+
+    /// <summary>
+    /// Where a click of the Scissors would cut, under the mouse: the place on the path, and the anchor it snaps to when one is
+    /// near (cutting at an anchor keeps the curves as they are).
+    /// </summary>
+    public (Point At, bool OnAnchor)? CutPreview(Point p, double tol, double anchorR)
+    {
+        if (SnapAnchor(p, anchorR) is { } a) return (a.At, true);
+        if (NearestOnStrokes(p, tol) is not { } h) return null;
+        var c = h.Seg.Fit![h.Curve];
+        double t = h.T, u = 1 - t;
+        return (new Point(u * u * u * c[0] + 3 * u * u * t * c[2] + 3 * u * t * t * c[4] + t * t * t * c[6],
+                          u * u * u * c[1] + 3 * u * u * t * c[3] + 3 * u * t * t * c[5] + t * t * t * c[7]), false);
+    }
+
+    /// <summary>An inner anchor of a shown stroke near the point (the ends of a stroke are not cut).</summary>
+    private (Segment Seg, int K, Point At)? SnapAnchor(Point p, double r)
+    {
+        (Segment, int, Point)? best = null;
+        double bd = r;
+        foreach (var s in CutTargets)
+        {
+            if (s.Fit is not { Count: > 1 } fit || !Ann.Segments.Contains(s)) continue;
+            for (int k = 1; k < fit.Count; k++)
+            {
+                var a = new Point(fit[k][0], fit[k][1]);
+                double d = (a - p).Length;
+                if (d <= bd) { bd = d; best = (s, k, a); }
+            }
+        }
+        return best;
+    }
+
     /// <summary>The cut just made (a small mark shows there for a moment).</summary>
     public Point? LastCut { get; private set; }
 
     /// <summary>Scissors: a click on a stroke cuts it there (its shape does not change). False when no stroke is there.</summary>
     public bool CutAt(Point p, double tol)
     {
+        if (SnapAnchor(p, tol * 1.4) is { } snap)
+        {
+            // right on an anchor: the stroke parts there, its curves unchanged
+            Checkpoint();
+            Cut(snap.Seg, snap.K, 0);
+            AssignPieces();
+            Refresh();
+            return true;
+        }
         var hit = NearestOnStrokes(p, tol);
         if (hit == null) return false;
         Checkpoint();
@@ -121,6 +165,7 @@ public sealed partial class AnnotateViewModel
         int root = s.CutFrom != 0 ? s.CutFrom : s.Order;
         var a = Clone(s); var b = Clone(s);
         a.Fit = fa; b.Fit = fb;
+        a.Taper = null;   // the tarteesh stays at the end of the stroke
         a.CutFrom = b.CutFrom = root;
         a.CutPos = s.CutPos;
         b.CutPos = s.CutPos + lenA;
@@ -136,6 +181,8 @@ public sealed partial class AnnotateViewModel
         int at = Ann.Segments.IndexOf(s);
         Ann.Segments[at] = a;
         Ann.Segments.Insert(at + 1, b);
+        int ti = CutTargets.IndexOf(s);
+        if (ti >= 0) { CutTargets[ti] = a; CutTargets.Insert(ti + 1, b); }
         Renumber(a, b);
         LastCut = m;
         SelectedOrder = 0;

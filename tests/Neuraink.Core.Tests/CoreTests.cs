@@ -277,3 +277,166 @@ public class LibraryStylesTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 }
+
+/// <summary>The brush fitting (0.9): smooth curves stay, corners and peaks kept, few anchors — and nothing it fixed broken.</summary>
+public class StrokeFitTests
+{
+    private static List<double[]> Noisy(Func<double, (double X, double Y)> f, int n, double noise, int seed = 7)
+    {
+        var rnd = new Random(seed);
+        var pts = new List<double[]>();
+        for (int i = 0; i <= n; i++)
+        {
+            var (x, y) = f(i / (double)n);
+            pts.Add([x + (rnd.NextDouble() - 0.5) * 2 * noise, y + (rnd.NextDouble() - 0.5) * 2 * noise, 0, i * 8]);
+        }
+        return pts;
+    }
+
+    private static double Nearest(List<double[]> spine, double x, double y) =>
+        spine.Min(p => Math.Sqrt((p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y)));
+
+    [Fact]
+    public void SmoothArcStaysWhereItWasDrawn()
+    {
+        // a half circle, radius 200, drawn with a shaky hand: no dent, no shrinking, few curves
+        var raw = Noisy(t => (300 + 200 * Math.Cos(Math.PI * t), 300 - 200 * Math.Sin(Math.PI * t)), 400, 1.2);
+        var fit = StrokeFit.Fit(raw, 1, 0.6);
+        Assert.InRange(fit.Count, 1, 5);
+        var spine = StrokeFit.Sample(fit);
+        foreach (var p in spine)
+        {
+            double r = Math.Sqrt((p[0] - 300) * (p[0] - 300) + (p[1] - 300) * (p[1] - 300));
+            Assert.InRange(r, 196.5, 203.5);
+        }
+    }
+
+    [Fact]
+    public void CornerIsKept()
+    {
+        // a sharp «V»: the fitted stroke still reaches the corner
+        var raw = Noisy(t => t < 0.5 ? (100 + 400 * t, 100 + 600 * t) : (300 + 400 * (t - 0.5), 400 - 600 * (t - 0.5)), 300, 0.6);
+        var fit = StrokeFit.Fit(raw, 1, 0.6);
+        Assert.True(Nearest(StrokeFit.Sample(fit, 0.5), 300, 400) < 3.5);
+    }
+
+    [Fact]
+    public void PeakIsKept()
+    {
+        // a peak of about 50° on a gentle path is held when the smooth curve would miss it
+        var raw = Noisy(t => (100 + 400 * t, 300 - 60 * Math.Max(0, 1 - Math.Abs(t - 0.5) / 0.08)), 400, 0.4);
+        var fit = StrokeFit.Fit(raw, 1, 0.6);
+        Assert.True(Nearest(StrokeFit.Sample(fit, 0.5), 300, 240) < 4);
+    }
+
+    [Fact]
+    public void LongShakyStrokeHasFewAnchors()
+    {
+        // a long S drawn with a shaky hand: few anchors, like Illustrator (easy to edit)
+        var raw = Noisy(t => (100 + 600 * t, 300 + 120 * Math.Sin(t * Math.PI * 2)), 600, 1.5);
+        var fit = StrokeFit.Fit(raw, 1, 0.6);
+        Assert.InRange(fit.Count, 2, 12);
+        Assert.True(Math.Abs(fit[0][0] - raw[0][0]) < 0.01 && Math.Abs(fit[^1][7] - raw[^1][1]) < 0.01);   // the ends stay where drawn
+    }
+
+    [Fact]
+    public void TooShortGivesNothing() => Assert.Empty(StrokeFit.Fit([[0, 0, 0], [1, 1, 0]], 1, 0.5));
+}
+
+/// <summary>Tarteesh: the pointed end of a stroke.</summary>
+public class TaperTests
+{
+    // a «د»-like tail: going left and curving up at the end (y down)
+    private static List<double[]> Tail()
+    {
+        var pts = new List<double[]>();
+        for (int i = 0; i <= 300; i++)
+        {
+            double t = i / 300.0;
+            pts.Add([400 - 350 * t, 300 + 80 * Math.Sin(t * Math.PI * 0.9), 0]);
+        }
+        return pts;
+    }
+
+    [Fact]
+    public void PointIsSharpAndOnTheKeptEdge()
+    {
+        var P = Tail();
+        int side = TaperShape.AutoSide(P, 150);
+        var r = TaperShape.Build(P, 36, 80, 0.06, new Taper { Length = 150, Side = side })!;
+        Assert.NotNull(r);
+        var tip = r.Cut[^1];
+        var kept = r.Kept[^1];
+        Assert.True(Math.Abs(tip.X - kept.X) < 1e-6 && Math.Abs(tip.Y - kept.Y) < 1e-6);   // the cut ends on the kept edge
+        // the cut starts on the other edge, where the stroke still has its full width
+        var start = r.Cut[0];
+        var removed = r.Removed[0];
+        Assert.True(Math.Abs(start.X - removed.X) < 1e-6 && Math.Abs(start.Y - removed.Y) < 1e-6);
+    }
+
+    [Fact]
+    public void CutStaysInsideTheStroke()
+    {
+        var P = Tail();
+        foreach (var bend in new[] { 0.0, 0.6, 1.2 })
+        foreach (var fill in new[] { 0.1, 0.38, 0.8 })
+        {
+            var r = TaperShape.Build(P, 36, 80, 0.06, new Taper { Length = 200, Bend = bend, Fill = fill, Side = 1 })!;
+            // every point of the cut lies between the two edges (projected on the nib line)
+            for (int k = 3; k < r.Cut.Count - 3; k++)
+            {
+                var p = r.Cut[k];
+                int b = 0; double bd = double.MaxValue;
+                for (int i = 0; i < r.Kept.Count; i++)
+                {
+                    var q = P[r.J + i];
+                    double d = (q[0] - p.X) * (q[0] - p.X) + (q[1] - p.Y) * (q[1] - p.Y);
+                    if (d < bd) { bd = d; b = i; }
+                }
+                var K = r.Kept[b]; var F = r.Removed[b];
+                double kx = F.X - K.X, ky = F.Y - K.Y, tt = ((p.X - K.X) * kx + (p.Y - K.Y) * ky) / (kx * kx + ky * ky);
+                Assert.InRange(tt, -0.02, 1.04);
+            }
+        }
+    }
+
+    [Fact]
+    public void NoTaperWithoutLength() => Assert.Null(TaperShape.Build(Tail(), 36, 80, 0.06, new Taper { Length = 0 }));
+
+    [Fact]
+    public void DraggedEndMovesExactlyAndTheStartStays()
+    {
+        var fit = StrokeFit.Fit(Tail().Select(p => new[] { p[0], p[1], 0.0 }).ToList(), 1, 0.6);
+        var moved = TaperShape.Warp(fit, -5, 14, 120);
+        Assert.Equal(fit[^1][6] - 5, moved[^1][6], 6);
+        Assert.Equal(fit[^1][7] + 14, moved[^1][7], 6);
+        Assert.Equal(fit[0][0], moved[0][0], 6);
+        Assert.Equal(fit[0][1], moved[0][1], 6);
+    }
+
+    [Fact]
+    public void SavedAndReadBack()
+    {
+        var s = new Segment { Kind = "stroke", Taper = new Taper { Length = 120, Fill = 0.4, Bend = 0.7, Side = -1 } };
+        var json = System.Text.Json.JsonSerializer.Serialize(s);
+        Assert.Contains("\"taper\"", json);
+        var back = System.Text.Json.JsonSerializer.Deserialize<Segment>(json)!;
+        Assert.Equal(120, back.Taper!.Length);
+        Assert.Equal(-1, back.Taper.Side);
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<Segment>("{\"kind\":\"stroke\"}")!.Taper);   // older strokes: no point
+    }
+}
+
+public class AlphabeticalTests
+{
+    [Fact]
+    public void AlifFormsSortTogetherAndAlBeginsUnderAlif()
+    {
+        var names = new List<string> { "محمد", "إيمان", "أحمد", "باسم", "الله", "آمال", "يوسف", "ابراهيم" };
+        names.Sort(Arabic.Alphabetical);
+        Assert.Equal("محمد", names[^2]);
+        Assert.Equal("يوسف", names[^1]);
+        Assert.Equal("باسم", names[5]);
+        Assert.All(names.Take(5), n => Assert.Equal('ا', Arabic.SortKey(n)[0]));
+    }
+}

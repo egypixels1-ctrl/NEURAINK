@@ -54,6 +54,7 @@
             </Border>
             <CheckBox Content="{DynamicResource Lib.Single}" IsChecked="{Binding SingleWord}" Margin="0,0,12,6" VerticalAlignment="Center" />
             <ComboBox SelectedIndex="{Binding SortIndex}" Width="170" Margin="0,0,12,6" VerticalAlignment="Center">
+                <ComboBoxItem Content="{DynamicResource Lib.SortAlpha}" />
                 <ComboBoxItem Content="{DynamicResource Lib.SortFreq}" />
                 <ComboBoxItem Content="{DynamicResource Lib.SortBest}" />
                 <ComboBoxItem Content="{DynamicResource Lib.SortFile}" />
@@ -91,7 +92,7 @@
         </Border>
 
         <Grid>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="TilesScroll" VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <ItemsControl ItemsSource="{Binding Tiles}">
                         <ItemsControl.ItemsPanel>

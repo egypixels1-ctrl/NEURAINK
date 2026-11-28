@@ -29,6 +29,14 @@ public sealed partial class AnnotateViewModel
         OnPropertyChanged(nameof(IsDrawPen)); OnPropertyChanged(nameof(IsDrawBrush));
         OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode));
         LastCut = null;
+        // Scissors / Knife: the picked strokes show their anchors (to see where to cut); they stay shown after a cut
+        if (value is "scissors" or "knife")
+        {
+            var keep = Selection.Where(IsStrokeKind).ToList();
+            if (SelectedStroke is { } picked && !keep.Contains(picked)) keep.Add(picked);
+            if (keep.Count > 0) { CutTargets.Clear(); CutTargets.AddRange(keep); }
+        }
+        else CutTargets.Clear();
         if (value != "select") ReferenceSelected = false;
         CurvDraft.Clear();
         CurvPoint = -1;
@@ -252,6 +260,14 @@ public sealed partial class AnnotateViewModel
             double turn = Math.Atan2(m.M12, m.M11) * 180 / Math.PI;   // clockwise on screen
             t.Angle = ((b.Angle - turn) % 360 + 360) % 360;
             dst.Brush = t;
+            // the tarteesh grows with the stroke; a mirrored stroke keeps the same edge
+            if (src.Taper is { } tp)
+            {
+                var c = tp.Copy();
+                c.Length = tp.Length * Math.Sqrt(Math.Abs(det));
+                if (det < 0) c.Side = -tp.Side;
+                dst.Taper = c;
+            }
         }
     }
 
