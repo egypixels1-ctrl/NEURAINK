@@ -59,6 +59,12 @@ public partial class MainWindow : Window
         MaxButton.ToolTip = Loc.T(max ? "Win.Restore" : "Win.Maximize");
     }
 
+    private void OnFileMenu(object sender, RoutedEventArgs e)
+    {
+        FileMenu.PlacementTarget = FileButton;
+        FileMenu.IsOpen = true;
+    }
+
     private void OnMinimize(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void OnMaximize(object sender, RoutedEventArgs e) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
     private void OnClose(object sender, RoutedEventArgs e) => Close();

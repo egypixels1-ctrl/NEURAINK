@@ -128,7 +128,7 @@ public partial class App : Application
                 vm.Go(vm.Annotate);
                 Dispatcher.BeginInvoke(() =>
                 {
-                    if (window.FindName("FileMenu") is System.Windows.Controls.MenuItem m) m.IsSubmenuOpen = true;
+                    if (window.FindName("FileButton") is System.Windows.Controls.Button b && b.ContextMenu is { } m) { m.PlacementTarget = b; m.IsOpen = true; }
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "theme-graphite":
@@ -152,14 +152,14 @@ public partial class App : Application
                     var a = vm.Annotate;
                     DemoBrush(a);
                     var strokes = a.Ann.Segments.Where(x => x.Kind == "stroke").ToList();
-                    if (strokes.Count >= 3)
+                    if (strokes.Count >= 2)
                     {
                         a.UseSelect();
                         a.Selection.Clear(); a.Selection.Add(strokes[0]); a.Selection.Add(strokes[1]);
                         a.GroupSelection();
-                        a.Selection.Clear(); a.Selection.Add(strokes[^1]);
-                        a.NewSublayerCommand.Execute(null);
                     }
+                    a.Selection.Clear();
+                    a.NewLayerCommand.Execute(null);
                     Check(a.LayerRows.Count(r => r.IsLayer) >= 2 && a.LayerRows.Any(r => r.Kind == "group"), "layers: no second layer or group in the panel");
                 }, DispatcherPriority.ContextIdle);
                 break;

@@ -45,8 +45,24 @@
                 <!-- the logo only, then File and the pages: plain words, no icons -->
                 <Image DockPanel.Dock="Left" Source="pack://application:,,,/NEURAINK;component/Assets/neuraink.png" Width="20" Height="20" Margin="12,0,8,0"
                        RenderOptions.BitmapScalingMode="HighQuality" ToolTip="NEURAINK" />
-                <Menu DockPanel.Dock="Left" Background="Transparent" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <MenuItem x:Name="FileMenu" Header="{DynamicResource Menu.File}" Padding="10,6">
+                <!-- File: a word like the pages; its menu opens under it -->
+                <Button x:Name="FileButton" DockPanel.Dock="Left" Focusable="False" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Click="OnFileMenu">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Box" Background="Transparent">
+                                <TextBlock x:Name="Label" Text="{DynamicResource Menu.File}" FontSize="13" Margin="11,0" VerticalAlignment="Center" Opacity="0.85"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="#18808080" />
+                                    <Setter TargetName="Label" Property="Opacity" Value="1" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <Button.ContextMenu>
+                        <ContextMenu x:Name="FileMenu" Placement="Bottom" DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                         <MenuItem Header="{DynamicResource Menu.New}" InputGestureText="Ctrl+N" Command="{Binding FileNewCommand}" />
                         <MenuItem Header="{DynamicResource Menu.Open}" InputGestureText="Ctrl+O" Command="{Binding FileOpenCommand}" />
                         <MenuItem x:Name="RecentMenu" Header="{DynamicResource Menu.Recent}" ItemsSource="{Binding RecentFiles}">
@@ -54,7 +70,7 @@
                                 <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
                                     <Setter Property="Header" Value="{Binding Name}" />
                                     <Setter Property="ToolTip" Value="{Binding Path}" />
-                                    <Setter Property="Command" Value="{Binding DataContext.FileOpenRecentCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Setter Property="Command" Value="{Binding DataContext.FileOpenRecentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                                     <Setter Property="CommandParameter" Value="{Binding Path}" />
                                 </Style>
                             </MenuItem.ItemContainerStyle>
@@ -72,8 +88,9 @@
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Close}" InputGestureText="Ctrl+W" Command="{Binding FileCloseCommand}" />
                         <MenuItem Header="{DynamicResource Menu.Exit}" Click="OnClose" />
-                    </MenuItem>
-                </Menu>
+                                            </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
                 <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Nav}" VerticalAlignment="Stretch" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
