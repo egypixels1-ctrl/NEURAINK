@@ -4,7 +4,8 @@ using System.Text.Json.Serialization;
 namespace Neuraink.Core;
 
 public enum AppLanguage { English, Arabic }
-public enum AppTheme { Dark, Light }
+/// <summary>Dark and Light, and the three brightness levels of Illustrator (Charcoal #323232, Graphite #535353, Silver #B8B8B8).</summary>
+public enum AppTheme { Dark, Light, Charcoal, Graphite, Silver }
 
 /// <summary>Program settings (%APPDATA%\NEURAINK\settings.json).</summary>
 public sealed class AppSettings
@@ -59,6 +60,8 @@ public sealed class AppSettings
     public bool SnapToGuides { get; set; } = true;
     /// <summary>Segmentation: the pieces open in tabs (ids), and the tab in front.</summary>
     public List<int> OpenTabs { get; set; } = [];
+    /// <summary>File ▸ Open Recent: the documents (.ai) saved or opened last, newest first.</summary>
+    public List<string> RecentFiles { get; set; } = [];
     public int ActiveTab { get; set; }
 
     /// <summary>Settings of older versions: the folder that held the library becomes the database folder.</summary>

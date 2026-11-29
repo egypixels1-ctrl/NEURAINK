@@ -34,7 +34,7 @@ public sealed class ChoiceWindow : Window
         }
         root.Children.Add(row);
         Content = root;
-        Loaded += (_, _) => AccentService.Apply(ThemeService.Accent, ThemeService.Current == AppTheme.Light);
+        Loaded += (_, _) => AccentService.Apply(ThemeService.Accent, ThemeService.IsLight);
     }
 
     public static int Ask(string message, IReadOnlyList<string> buttons, int accent = 0, int cancel = -1, string title = "NEURAINK")

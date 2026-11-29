@@ -17,6 +17,7 @@
             <svc:NonEmptyToVisibilityConverter x:Key="NonEmptyToVis" />
             <svc:NibHeightConverter x:Key="NibHeight" />
             <svc:NegateConverter x:Key="Negate" />
+            <svc:DepthToWidthConverter x:Key="DepthToWidth" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

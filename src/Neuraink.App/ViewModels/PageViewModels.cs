@@ -394,6 +394,51 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty] private bool _isArabic;
     [ObservableProperty] private bool _isLight;
+
+    // ---- keyboard shortcuts (moved here from the studio's side panel): a list that opens, with a search
+    [ObservableProperty] private bool _shortcutsOpen;
+    [ObservableProperty] private string _shortcutSearch = "";
+    public ObservableCollection<ShortcutRow> Shortcuts { get; } = [];
+    private static readonly (string Keys, string Desc)[] AllShortcuts =
+    [
+        ("Ctrl+N", "Menu.New"), ("Ctrl+O", "Menu.Open"), ("Ctrl+S", "Menu.Save"), ("Shift+Ctrl+S", "Menu.SaveAs"), ("Shift+Ctrl+P", "Menu.Place"),
+        ("Ctrl+W", "Menu.Close"), ("Alt + ← · →", "Key.History"),
+        ("V", "Key.V"), ("P", "Key.P"), ("B", "Key.B"), ("Shift + ~", "Key.Curvature"), ("C · K", "Key.Cut"),
+        ("Click / Drag", "Key.Pen"), ("Space", "Key.Space"), ("Enter", "Key.Enter"), ("Backspace", "Key.Back"),
+        ("Ctrl+Z · Ctrl+Shift+Z", "Key.Undo"), ("Tab", "Key.Tab"), ("S", "Key.S"), ("1 – 8", "Key.Num"),
+        ("Ctrl+Wheel", "Key.Wheel"), ("Shift", "Key.Shift"), ("Alt + Wheel", "Key.AltWheel"), ("Alt + Drag", "Key.AltDrag"),
+        ("X + Wheel", "Key.XWheel"), ("[ · ]", "Key.Brackets"), ("Ctrl + Wheel (drawing)", "Key.Taper"), ("Ctrl + Drag (drawing)", "Key.TaperDrag"),
+        ("Ctrl + Click", "Key.CtrlClick"), ("Delete", "Key.Delete"), ("Ctrl+Tab · Ctrl+W", "Key.Tabs"), ("Right click", "Key.RightClick"),
+        ("Ctrl+G · Shift+Ctrl+G", "Key.Group"), ("Ctrl + R", "Key.Rulers"), ("Ctrl + ;", "Key.Guides"),
+    ];
+
+    private void LoadShortcuts()
+    {
+        Shortcuts.Clear();
+        var q = ShortcutSearch.Trim();
+        foreach (var (keys, desc) in AllShortcuts)
+        {
+            var text = Loc.T(desc);
+            if (q.Length > 0 && !text.Contains(q, StringComparison.OrdinalIgnoreCase) && !keys.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+            Shortcuts.Add(new ShortcutRow(keys, text));
+        }
+    }
+
+    partial void OnShortcutSearchChanged(string value) => LoadShortcuts();
+    [RelayCommand] private void ToggleShortcuts() { ShortcutsOpen = !ShortcutsOpen; if (ShortcutsOpen) LoadShortcuts(); }
+
+    /// <summary>The brightness of the program, like Illustrator's: our Dark and Light, and its three grey levels.</summary>
+    public ObservableCollection<ThemeChoice> Themes { get; } = [];
+
+    [RelayCommand]
+    private void PickTheme(ThemeChoice? t)
+    {
+        if (t == null) return;
+        foreach (var x in Themes) x.IsSelected = x == t;
+        _main.Settings.Theme = t.Theme;
+        ThemeService.Apply(t.Theme);
+        _main.SaveSettings();
+    }
     [ObservableProperty] private bool _useWindowsAccent;
     [ObservableProperty] private bool _appearanceOpen;
     [ObservableProperty] private string _databasePath = "";
@@ -412,7 +457,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         _loading = true;
         var s = main.Settings;
         IsArabic = s.Language == AppLanguage.Arabic;
-        IsLight = s.Theme == AppTheme.Light;
+        IsLight = ThemeService.IsLightTheme(s.Theme);
+        foreach (var t in new[] { AppTheme.Dark, AppTheme.Charcoal, AppTheme.Graphite, AppTheme.Silver, AppTheme.Light })
+            Themes.Add(new ThemeChoice(t) { IsSelected = t == s.Theme });
         AppearanceOpen = s.AppearanceOpen;
         RefreshDatabase();
         Style = s.Style;
@@ -484,13 +531,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         _main.LibraryPage.Reload();
     }
 
-    partial void OnIsLightChanged(bool value)
-    {
-        if (_loading) return;
-        _main.Settings.Theme = value ? AppTheme.Light : AppTheme.Dark;
-        ThemeService.Apply(_main.Settings.Theme);
-        _main.SaveSettings();
-    }
+
 
     partial void OnShowOriginalChanged(bool value)
     {
@@ -540,3 +581,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         RefreshDatabase();
     }
 }
+
+/// <summary>One brightness level of the program (a swatch in Settings, like Illustrator's User Interface brightness).</summary>
+public sealed partial class ThemeChoice : ObservableObject
+{
+    public AppTheme Theme { get; }
+    public ThemeChoice(AppTheme theme) => Theme = theme;
+    public System.Windows.Media.SolidColorBrush Swatch => new(ThemeService.BackgroundOf(Theme));
+    public string Name => Loc.T("Theme." + Theme);
+    [ObservableProperty] private bool _isSelected;
+}
+
+public sealed record ShortcutRow(string Keys, string Text);

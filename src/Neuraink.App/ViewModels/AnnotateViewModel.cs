@@ -53,7 +53,7 @@ public sealed record BrushEdit(BrushTip Tip, bool Delete);
 
 /// <summary>The work saved for undo: the regions and strokes, the open pen path, the letter, the tool and the text.</summary>
 public sealed record Snapshot(string Segments, List<PenNode> Drawing, int Active, string Tool, string Text, string Brushes = "", int BrushIndex = 0,
-    string? RefFile = null, double RefX = 0, double RefY = 0, double RefScale = 1, List<double>? GuidesH = null, List<double>? GuidesV = null);
+    string? Pictures = null, List<double>? GuidesH = null, List<double>? GuidesV = null);
 
 /// <summary>
 /// A piece open in a tab (like Illustrator documents): each tab keeps its own work, undo history, zoom and scroll while
@@ -68,6 +68,8 @@ public sealed partial class DocTab : ObservableObject
     /// <summary>Zoom of the picture (1 = 100 %); 0 = fit it when shown.</summary>
     [ObservableProperty] private double _zoom;
     [ObservableProperty] private string _fileInfo = "";
+    /// <summary>The .ai document this tab was saved to or opened from (Ctrl+S writes it again).</summary>
+    public string? DocumentPath { get; set; }
     public double ScrollH { get; set; }
     public double ScrollV { get; set; }
     public string IdText => $"#{Id}";
@@ -344,7 +346,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     private void ClearView(bool nothingLeft)
     {
-        Item = null; HasItem = false; NothingLeft = nothingLeft; Image = null; Original = null; _board = null; Reference = null; NotifyReference();
+        Item = null; HasItem = false; NothingLeft = nothingLeft; Image = null; Original = null; _board = null; Pictures.Clear(); PictureSelection.Clear(); NotifyReference();
         Chips.Clear(); Segments.Clear(); Drawing.Clear(); CurrentStroke.Clear();
         SelectedOrder = 0;
         Hint = "";
@@ -430,7 +432,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (!fresh) Drawing.AddRange(tab.Drawing.Select(d => new PenNode { A = d.A, In = d.In, Out = d.Out }));
         Image = Images.Load(item.PathOf(item.Png));
         _board = item.IsArtboard ? _main.Artboards.Get(item.Id) : null;
-        Reference = _board?.Reference is { } rp ? Images.Load(rp) : null;
+        LoadPictures();
         AdjustReference = false;
         NotifyReference();
         Original = _main.Settings.ShowOriginal ? Images.Load(item.PathOf(item.Thumb), 320) : null;
@@ -531,6 +533,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
                     : $"{s.Letter}  ·  {Loc.T("Tool." + s.Kind)}" + (s.Kind == "letter" ? (s.Entry != null ? "  ↘" : "") + (s.Exit != null ? "  ↗" : "") : ""),
             });
         UpdateHint();
+        try { RebuildLayers(); } catch { }
         Redraw?.Invoke();
     }
 
@@ -800,14 +803,11 @@ public sealed partial class AnnotateViewModel : ObservableObject
     // ------------------------------------------------------------------ artboard (written directly, over an optional reference picture)
     private Artboard? _board;
     public bool IsArtboard => _board != null;
-    [ObservableProperty] private BitmapSource? _reference;
+    /// <summary>Kept false: the old "adjust the picture" mode held every click (the Selection tool does it now).</summary>
     [ObservableProperty] private bool _adjustReference;
-    public double RefX => _board?.RefX ?? 0;
-    public double RefY => _board?.RefY ?? 0;
-    public double RefScale => _board?.RefScale ?? 1;
     public double RefOpacity => _board?.RefOpacity ?? 0.35;
-    public bool HasReference => Reference != null;
-    partial void OnReferenceChanged(BitmapSource? value) => OnPropertyChanged(nameof(HasReference));
+    /// <summary>Raised when the pictures change (moved, added, removed): the view places them again.</summary>
+    public event Action? PicturesChanged;
 
     private DateTime _lastBoardSave;
     private void SaveBoard(bool now = false)
@@ -820,77 +820,9 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     private void NotifyReference()
     {
-        OnPropertyChanged(nameof(RefX)); OnPropertyChanged(nameof(RefY)); OnPropertyChanged(nameof(RefScale));
+        PicturesChanged?.Invoke();
         OnPropertyChanged(nameof(RefOpacity)); OnPropertyChanged(nameof(HasReference)); OnPropertyChanged(nameof(IsArtboard));
         OnPropertyChanged(nameof(PictureOpacity)); OnPropertyChanged(nameof(PictureOpacityValue));
-    }
-
-    /// <summary>Adds (or replaces) the reference picture of the artboard; the window opens on the Desktop.</summary>
-    [RelayCommand]
-    private void AddReference()
-    {
-        if (_board == null) return;
-        var d = new Microsoft.Win32.OpenFileDialog
-        {
-            Filter = Loc.T("Board.Pictures") + "|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.tif;*.tiff",
-            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-        };
-        if (d.ShowDialog(Application.Current?.MainWindow) != true) return;
-        SetReference(d.FileName);
-    }
-
-    public void SetReference(string file)
-    {
-        if (_board == null) return;
-        var img = Images.Load(file);
-        if (img == null) { Dialogs.Error(Loc.T("Board.BadPicture")); return; }
-        _board.Reference = file;
-        // fitted in the page, centred
-        double sc = Math.Min(_board.Width * 0.9 / img.PixelWidth, _board.Height * 0.9 / img.PixelHeight);
-        _board.RefScale = sc;
-        _board.RefX = (_board.Width - img.PixelWidth * sc) / 2;
-        _board.RefY = (_board.Height - img.PixelHeight * sc) / 2;
-        Reference = img;
-        AdjustReference = false;
-        SaveBoard(now: true);
-        NotifyReference();
-        // like placing a picture in Illustrator: the Selection tool, the picture picked with its box (move, scale at once);
-        // any tool picked after lets it go and works straight away
-        SelectReferencePicture();
-    }
-
-    /// <summary>The picture of the artboard picked with the Selection tool (the old "adjust" mode is gone: it held every click).</summary>
-    [RelayCommand] private void ToggleAdjustReference() { if (HasReference) SelectReferencePicture(); }
-
-    private void SelectReferencePicture()
-    {
-        AdjustReference = false;
-        EditMode = "select";
-        Selection.Clear();
-        SelectedOrder = 0;
-        ReferenceSelected = true;
-        NotifyModeButtons();
-        Redraw?.Invoke();
-    }
-
-    public void MoveReference(Vector by)
-    {
-        if (_board == null) return;
-        _board.RefX += by.X; _board.RefY += by.Y;
-        SaveBoard();
-        NotifyReference();
-    }
-
-    /// <summary>Scales the reference around a point of the page (mouse wheel while adjusting it).</summary>
-    public void ScaleReference(double factor, Point around)
-    {
-        if (_board == null) return;
-        double s0 = _board.RefScale, s1 = Math.Clamp(s0 * factor, 0.02, 40);
-        _board.RefX = around.X - (around.X - _board.RefX) * s1 / s0;
-        _board.RefY = around.Y - (around.Y - _board.RefY) * s1 / s0;
-        _board.RefScale = s1;
-        SaveBoard();
-        NotifyReference();
     }
 
     /// <summary>Saves the strokes of this piece as a vector PDF (pure black on white); the window opens on the Desktop.</summary>
@@ -1064,7 +996,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         System.Text.Json.JsonSerializer.Serialize(Ann.Segments, SnapJson),
         Drawing.Select(d => new PenNode { A = d.A, In = d.In, Out = d.Out }).ToList(), Active, Tool, Ann.Text,
         System.Text.Json.JsonSerializer.Serialize(_main.Settings.Brushes, SnapJson), _main.Settings.BrushIndex,
-        _board?.Reference, _board?.RefX ?? 0, _board?.RefY ?? 0, _board?.RefScale ?? 1, [.. Ann.GuidesH], [.. Ann.GuidesV]);
+        PicturesState(), [.. Ann.GuidesH], [.. Ann.GuidesV]);
 
     /// <summary>Remembers the state before a change (Ctrl+Z goes back to it).</summary>
     public void Checkpoint() => Checkpoint(dirty: true);
@@ -1168,15 +1100,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         CurvPoint = -1;
         RestoreBrushes(s);
         // the reference picture of an artboard as it was (moved, scaled or removed)
-        if (_board != null && (_board.Reference != s.RefFile || _board.RefX != s.RefX || _board.RefY != s.RefY || _board.RefScale != s.RefScale))
-        {
-            bool other = _board.Reference != s.RefFile;
-            _board.Reference = s.RefFile; _board.RefX = s.RefX; _board.RefY = s.RefY; _board.RefScale = s.RefScale;
-            if (other) Reference = s.RefFile != null ? Images.Load(s.RefFile) : null;
-            SaveBoard(now: true);
-            NotifyReference();
-        }
-        ReferenceSelected = false;
+        RestorePictures(s.Pictures);
+        PictureSelection.Clear();
         if (s.GuidesH != null) Ann.GuidesH = [.. s.GuidesH];
         if (s.GuidesV != null) Ann.GuidesV = [.. s.GuidesV];
         Refresh();
@@ -1298,7 +1223,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         Segment? best = null;
         double bestD = tol;
-        foreach (var s in Ann.Segments.Where(IsStrokeKind).OrderByDescending(x => x.Order))
+        foreach (var s in Ann.Segments.Where(x => IsStrokeKind(x) && !IsFrozen(x)).OrderByDescending(x => x.Order))
         {
             try { if (StrokeGeometry.ForSegment(s).FillContains(p)) return s; } catch { }
             foreach (var q in PathOf(s))
@@ -1474,7 +1399,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         Tool = Tools[n - 1].Key;
     }
 
-    private async void ShowToast(string text)
+    internal async void ShowToast(string text)
     {
         Toast = text;
         await Task.Delay(2600);
@@ -1557,13 +1482,17 @@ public sealed partial class AnnotateViewModel : ObservableObject
     }
 
     /// <summary>Asks the text and size of a new artboard, then opens it.</summary>
-    public Func<(string Text, int W, int H)?>? NewArtboardDialog { get; set; }
+    public Func<(string Text, int W, int H, string? Picture)?>? NewArtboardDialog { get; set; }
 
     [RelayCommand]
     private void NewArtboard()
     {
         if (NewArtboardDialog?.Invoke() is not { } r) return;
-        if (_main.NewArtboard(r.Text, r.W, r.H) is { } item) OpenInNewTab(item.Id);
+        if (_main.NewArtboard(r.Text, r.W, r.H) is { } item)
+        {
+            OpenInNewTab(item.Id);
+            if (r.Picture is { } pic) SetReference(pic);   // the picture chosen in the window, placed and picked
+        }
     }
 
     /// <summary>Every tab closed: the next piece to segment opens.</summary>

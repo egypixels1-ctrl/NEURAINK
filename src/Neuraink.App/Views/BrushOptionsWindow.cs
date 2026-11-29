@@ -79,7 +79,7 @@ public sealed class BrushOptionsWindow : Window
         Content = root;
         Loaded += (_, _) =>
         {
-            AccentService.Apply(ThemeService.Accent, ThemeService.Current == AppTheme.Light);
+            AccentService.Apply(ThemeService.Accent, ThemeService.IsLight);
             _name.Focus();
             _name.SelectAll();
             Paint();

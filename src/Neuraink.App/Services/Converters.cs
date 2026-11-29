@@ -57,3 +57,10 @@ public sealed class NegateConverter : IValueConverter
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is double d ? -d : 0.0;
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
+
+/// <summary>Layers panel: the indent of a row (14 px a level).</summary>
+public sealed class DepthToWidthConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => value is int d ? d * 14.0 : 0.0;
+    public object ConvertBack(object value, Type targetType, object parameter, System.Globalization.CultureInfo culture) => Binding.DoNothing;
+}

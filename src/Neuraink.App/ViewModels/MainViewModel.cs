@@ -23,6 +23,14 @@ public sealed partial class NavItem : ObservableObject
     public string Title => Loc.T(Key);
     public void Refresh() => OnPropertyChanged(nameof(Title));
     [ObservableProperty] private string _count = "";
+    /// <summary>The page shown (its name in the top bar is underlined).</summary>
+    [ObservableProperty] private bool _isSelected;
+}
+
+/// <summary>A document of File ▸ Open Recent.</summary>
+public sealed record RecentFile(string Path)
+{
+    public string Name => System.IO.Path.GetFileName(Path);
 }
 
 public sealed partial class MainViewModel : ObservableObject
@@ -69,6 +77,35 @@ public sealed partial class MainViewModel : ObservableObject
         Artboards.Save(a);
         LibraryPage.Reload();
         return Artboards.ToItem(a);
+    }
+
+    /// <summary>A copy of an artboard (its drawings and pictures), named "… copy".</summary>
+    public LibraryItem? DuplicateArtboard(int id)
+    {
+        if (Artboards.Get(id) is not { } a) return null;
+        if (NewArtboard(a.Text, a.Width, a.Height) is not { } item || Artboards.Get(item.Id) is not { } b) return null;
+        b.Pictures = a.Pictures.Select(p => p.Copy()).ToList();
+        b.RefOpacity = a.RefOpacity;
+        Artboards.Save(b);
+        if (Annotations.Load(id) is { } ann)
+        {
+            var copy = System.Text.Json.JsonSerializer.Deserialize<Annotation>(System.Text.Json.JsonSerializer.Serialize(ann))!;
+            copy.Id = item.Id;
+            Annotations.Save(copy);
+        }
+        LibraryPage.Reload();
+        return item;
+    }
+
+    /// <summary>An artboard deleted: its page, data and drawings go to the Recycle Bin (its letters leave the letter library).</summary>
+    public void DeleteArtboard(int id)
+    {
+        var files = new List<string> { Artboards.JsonPath(id), Artboards.PngPath(id) }.Where(File.Exists).ToList();
+        try { if (files.Count > 0) Services.RecycleBin.Send(files); } catch { }
+        try { Annotations.Delete(id); } catch { }
+        try { Letters.RemoveSource(id); } catch { }
+        LibraryPage.Reload();
+        Dashboard.Refresh();
     }
 
     public DashboardViewModel Dashboard { get; }
@@ -121,6 +158,7 @@ public sealed partial class MainViewModel : ObservableObject
         LanguageService.Changed += () => { foreach (var n in Nav) n.Refresh(); RefreshCounts(); };
         RefreshCounts();
         SelectedNav = Nav[0];
+        LoadRecent();
     }
 
     /// <summary>(Re)opens the library, the annotations and the letter library from the paths in Settings.</summary>
@@ -192,12 +230,83 @@ public sealed partial class MainViewModel : ObservableObject
             _forward.Clear();
         }
         _shownNav = value;
+        foreach (var n in Nav) n.IsSelected = n == value;
         var page = value.Page();
         if (page == Dashboard) Dashboard.Refresh();
         if (page == LettersPage) LettersPage.Refresh();
         if (page == Annotate && Annotate.Item == null && Annotate.Tabs.Count == 0 && !Annotate.NoTabs) Annotate.RestoreTabs();
         CurrentPage = page;
     }
+
+    /// <summary>A page name clicked in the top bar.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void Navigate(NavItem? n) { if (n != null && !n.IsSoon) SelectedNav = n; }
+
+    // ------------------------------------------------------------------ File menu (like Illustrator's)
+    public ObservableCollection<RecentFile> RecentFiles { get; } = [];
+
+    private void LoadRecent()
+    {
+        RecentFiles.Clear();
+        foreach (var f in Settings.RecentFiles.Where(System.IO.File.Exists).Take(10)) RecentFiles.Add(new RecentFile(f));
+    }
+
+    public void RememberFile(string path)
+    {
+        Settings.RecentFiles.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase));
+        Settings.RecentFiles.Insert(0, path);
+        if (Settings.RecentFiles.Count > 10) Settings.RecentFiles.RemoveRange(10, Settings.RecentFiles.Count - 10);
+        SaveSettings();
+        LoadRecent();
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileNew() { Go(Annotate); Annotate.NewArtboardCommand.Execute(null); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileOpen()
+    {
+        var d = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = Loc.T("File.OpenFilter") + "|*.ai;*.pdf;*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.tif;*.tiff|NEURAINK / Illustrator (*.ai)|*.ai|" +
+                     Loc.T("Board.Pictures") + "|*.png;*.jpg;*.jpeg;*.bmp;*.webp;*.tif;*.tiff",
+            InitialDirectory = Settings.RecentFiles.FirstOrDefault() is { } last && System.IO.Path.GetDirectoryName(last) is { } dir && System.IO.Directory.Exists(dir)
+                ? dir : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+        };
+        if (d.ShowDialog(Application.Current?.MainWindow) != true) return;
+        OpenDocument(d.FileName);
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileOpenRecent(string? path) { if (path != null) OpenDocument(path); }
+
+    /// <summary>
+    /// Opens a file: a NEURAINK document (.ai / .pdf it saved) becomes an artboard with everything live; a picture becomes a
+    /// new artboard with it as reference; any other .ai is offered to its own program (Illustrator).
+    /// </summary>
+    public void OpenDocument(string path)
+    {
+        if (!System.IO.File.Exists(path)) { Dialogs.Error(Loc.F("File.Missing", path)); return; }
+        if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
+        if (PieceImporter.IsPicture(path)) { Go(Annotate); Annotate.OpenPictureAsArtboard(path); return; }
+        if (DocumentFiles.ReadAi(path) is { } pkg) { Go(Annotate); if (Annotate.OpenPackage(pkg, path)) return; }
+        if (Dialogs.Confirm(Loc.F("File.NotNeuraink", System.IO.Path.GetFileName(path)))) Shell.Open(path);
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileSave() { if (CurrentPage == Annotate) Annotate.SaveDocument(); else Annotate.ShowToast(Loc.T("File.NothingOpen")); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileSaveAs() { Go(Annotate); Annotate.SaveDocumentAs(); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FilePlace() { Go(Annotate); Annotate.AddReferenceCommand.Execute(null); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileExport(string? format) { Go(Annotate); Annotate.Export(format ?? "png"); }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileClose() { if (CurrentPage == Annotate) Annotate.CloseTab(null); }
 
     public void Go(object page)
     {

@@ -11,12 +11,52 @@ public sealed class Artboard
     [JsonPropertyName("width")] public int Width { get; set; } = 2000;
     [JsonPropertyName("height")] public int Height { get; set; } = 2000;
     [JsonPropertyName("created")] public string Created { get; set; } = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-    /// <summary>Reference picture (to trace over; never part of the data or the output).</summary>
+    /// <summary>Reference pictures (to trace over; never part of the training data). Several per artboard, each placed on its own.</summary>
+    [JsonPropertyName("pictures")] public List<RefPicture> Pictures { get; set; } = [];
+    /// <summary>The single reference picture of artboards before 0.10 (moved into <see cref="Pictures"/> when read).</summary>
     [JsonPropertyName("reference")] public string? Reference { get; set; }
     [JsonPropertyName("ref_x")] public double RefX { get; set; }
     [JsonPropertyName("ref_y")] public double RefY { get; set; }
     [JsonPropertyName("ref_scale")] public double RefScale { get; set; } = 1;
     [JsonPropertyName("ref_opacity")] public double RefOpacity { get; set; } = 0.35;
+}
+
+/// <summary>A reference picture placed on an artboard: where, how big, and its state in the Layers panel.</summary>
+public sealed class RefPicture
+{
+    [JsonPropertyName("file")] public string File { get; set; } = "";
+    [JsonPropertyName("x")] public double X { get; set; }
+    [JsonPropertyName("y")] public double Y { get; set; }
+    [JsonPropertyName("scale")] public double Scale { get; set; } = 1;
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("locked")] public bool Locked { get; set; }
+    [JsonPropertyName("layer")] public int Layer { get; set; } = 1;
+    public RefPicture Copy() => new() { File = File, X = X, Y = Y, Scale = Scale, Name = Name, Hidden = Hidden, Locked = Locked, Layer = Layer };
+}
+
+/// <summary>
+/// The NEURAINK data kept inside a saved .ai file (an embedded file of its PDF part): the artboard, its drawings with their
+/// brushes and tarteesh, and its pictures — so NEURAINK opens the file with everything live; Illustrator shows the shapes.
+/// </summary>
+public sealed class NeurainkPackage
+{
+    [JsonPropertyName("format")] public string Format { get; set; } = "neuraink-document";
+    [JsonPropertyName("version")] public int Version { get; set; } = 1;
+    [JsonPropertyName("text")] public string Text { get; set; } = "";
+    [JsonPropertyName("width")] public int Width { get; set; } = 2000;
+    [JsonPropertyName("height")] public int Height { get; set; } = 2000;
+    [JsonPropertyName("ref_opacity")] public double RefOpacity { get; set; } = 0.35;
+    [JsonPropertyName("annotation")] public Annotation? Annotation { get; set; }
+    [JsonPropertyName("pictures")] public List<PackagePicture> Pictures { get; set; } = [];
+}
+
+public sealed class PackagePicture
+{
+    [JsonPropertyName("picture")] public RefPicture Picture { get; set; } = new();
+    /// <summary>The picture file itself (base64), so the document opens on another computer.</summary>
+    [JsonPropertyName("data")] public string Data { get; set; } = "";
+    [JsonPropertyName("ext")] public string Ext { get; set; } = ".png";
 }
 
 /// <summary>Database\Artboards: one .json per artboard and its white .png (the size of the page).</summary>
@@ -37,6 +77,8 @@ public sealed class ArtboardStore
 
     public string JsonPath(int id) => Path.Combine(Folder, $"{id}.json");
     public string PngPath(int id) => Path.Combine(Folder, $"{id}.png");
+    /// <summary>Where pictures that came inside an opened document are kept.</summary>
+    public string PicturesFolder => Path.Combine(Folder, "Pictures");
 
     public List<Artboard> All()
     {
@@ -55,7 +97,18 @@ public sealed class ArtboardStore
 
     private static Artboard? Load(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<Artboard>(File.ReadAllText(path), Json) : null; }
+        try
+        {
+            if (!File.Exists(path) || JsonSerializer.Deserialize<Artboard>(File.ReadAllText(path), Json) is not { } a) return null;
+            // before 0.10 an artboard had one reference picture: it becomes the first of its pictures
+            if (!string.IsNullOrEmpty(a.Reference))
+            {
+                if (a.Pictures.Count == 0)
+                    a.Pictures.Add(new RefPicture { File = a.Reference, X = a.RefX, Y = a.RefY, Scale = a.RefScale, Name = Path.GetFileNameWithoutExtension(a.Reference) });
+                a.Reference = null;
+            }
+            return a;
+        }
         catch { return null; }
     }
 

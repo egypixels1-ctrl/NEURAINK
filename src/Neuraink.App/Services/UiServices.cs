@@ -49,14 +49,60 @@ public static class ThemeService
     public static AppTheme Current { get; private set; } = AppTheme.Dark;
     public static event Action? Changed;
 
+    /// <summary>The light themes (dark text): Light and Silver.</summary>
+    public static bool IsLight => Current is AppTheme.Light or AppTheme.Silver;
+    public static bool IsLightTheme(AppTheme t) => t is AppTheme.Light or AppTheme.Silver;
+
+    /// <summary>The window's background for a theme (Illustrator's brightness levels for the three grey ones).</summary>
+    public static Color BackgroundOf(AppTheme t) => t switch
+    {
+        AppTheme.Charcoal => Color.FromRgb(0x32, 0x32, 0x32),
+        AppTheme.Graphite => Color.FromRgb(0x53, 0x53, 0x53),
+        AppTheme.Silver => Color.FromRgb(0xB8, 0xB8, 0xB8),
+        AppTheme.Light => Color.FromRgb(0xF3, 0xF3, 0xF3),
+        _ => Color.FromRgb(0x20, 0x20, 0x20),
+    };
+
     public static void Apply(AppTheme theme)
     {
+        bool light = IsLightTheme(theme);
 #pragma warning disable WPF0001
-        Application.Current.ThemeMode = theme == AppTheme.Light ? ThemeMode.Light : ThemeMode.Dark;
+        Application.Current.ThemeMode = light ? ThemeMode.Light : ThemeMode.Dark;
 #pragma warning restore WPF0001
         Current = theme;
-        AccentService.Apply(Accent, theme == AppTheme.Light);
+        ApplyShell(theme);
+        AccentService.Apply(Accent, light);
         Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// The window and its top bar: the page colour of the theme, the bar a little lighter (dark themes) or darker (light
+    /// ones). The Fluent cards and panels are see-through layers, so they follow the page colour by themselves.
+    /// </summary>
+    private static void ApplyShell(AppTheme theme)
+    {
+        var res = Application.Current.Resources;
+        var bg = BackgroundOf(theme);
+        bool light = IsLightTheme(theme);
+        Color Shift(Color c, int d) => Color.FromRgb((byte)Math.Clamp(c.R + d, 0, 255), (byte)Math.Clamp(c.G + d, 0, 255), (byte)Math.Clamp(c.B + d, 0, 255));
+        var bar = light ? Shift(bg, -14) : Shift(bg, theme == AppTheme.Dark ? 22 : 16);
+        var back = new SolidColorBrush(bg); back.Freeze();
+        var barBrush = new SolidColorBrush(bar); barBrush.Freeze();
+        var line = new SolidColorBrush(light ? Color.FromArgb(40, 0, 0, 0) : Color.FromArgb(40, 255, 255, 255)); line.Freeze();
+        res["ShellBackgroundBrush"] = back;
+        res["ShellBarBrush"] = barBrush;
+        res["ShellLineBrush"] = line;
+        // the grey levels also colour the surfaces the Fluent theme paints solid
+        if (theme is AppTheme.Charcoal or AppTheme.Graphite or AppTheme.Silver)
+        {
+            res["SolidBackgroundFillColorBaseBrush"] = back;
+            res["ApplicationBackgroundBrush"] = back;
+        }
+        else
+        {
+            res.Remove("SolidBackgroundFillColorBaseBrush");
+            res.Remove("ApplicationBackgroundBrush");
+        }
     }
 
     /// <summary>
@@ -66,7 +112,7 @@ public static class ThemeService
     public static void ApplyAccent(string accent)
     {
         Accent = accent;
-        bool light = Current == AppTheme.Light;
+        bool light = IsLight;
         AccentService.Apply(accent, light);
         var app = Application.Current;
         if (app == null) return;

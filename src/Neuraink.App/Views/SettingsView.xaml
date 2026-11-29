@@ -127,10 +127,32 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{DynamicResource Set.Theme}" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal">
-                            <RadioButton Content="{DynamicResource Set.Dark}" IsChecked="{Binding IsLight, Converter={StaticResource InverseBool}}" GroupName="theme" Margin="0,0,20,0" />
-                            <RadioButton Content="{DynamicResource Set.Light}" IsChecked="{Binding IsLight}" GroupName="theme" />
-                        </StackPanel>
+                        <!-- brightness swatches, like Illustrator: Dark · its three greys · Light -->
+                        <ItemsControl Grid.Column="1" ItemsSource="{Binding Themes}" HorizontalAlignment="Left">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding DataContext.PickThemeCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                                            ToolTip="{Binding Name}" Margin="0,0,10,0" Cursor="Hand" Focusable="False">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Ring" Width="34" Height="34" CornerRadius="4" BorderThickness="2" BorderBrush="Transparent" Padding="2">
+                                                    <Border Background="{Binding Swatch}" CornerRadius="2" BorderThickness="1" BorderBrush="#66808080" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                        <Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                                    </DataTrigger>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Ring" Property="Background" Value="#22808080" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </Grid>
                     <!-- accent colour (like Windows "Choose your accent color") -->
                     <Grid Margin="0,14,0,4" Visibility="{Binding AppearanceOpen, Converter={StaticResource BoolToVis}}">
@@ -170,6 +192,44 @@
                             </Button>
                         </StackPanel>
                     </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- ========== Keyboard shortcuts (a list that opens, with a search) ========== -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Command="{Binding ToggleShortcutsCommand}" Padding="8,4" Background="Transparent" BorderThickness="0">
+                            <TextBlock FontSize="12">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                        <Setter Property="Text" Value="&#xE70D;" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ShortcutsOpen}" Value="True"><Setter Property="Text" Value="&#xE70E;" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+                        <TextBlock Text="{DynamicResource Set.Shortcuts}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <StackPanel Visibility="{Binding ShortcutsOpen, Converter={StaticResource BoolToVis}}" Margin="0,10,0,0">
+                        <TextBox Text="{Binding ShortcutSearch, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,8" Padding="8,5" ToolTip="{DynamicResource Set.ShortcutSearch}" />
+                        <ListBox ItemsSource="{Binding Shortcuts}" MaxHeight="360" BorderThickness="0" Background="Transparent" ScrollViewer.VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Stretch">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="200" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Border Style="{StaticResource Kbd}" HorizontalAlignment="Left"><TextBlock Text="{Binding Keys}" FontSize="11" FlowDirection="LeftToRight" /></Border>
+                                        <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="12.5" VerticalAlignment="Center" TextWrapping="Wrap" Margin="10,0,0,0" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 

@@ -16,124 +16,108 @@
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
     </Window.Resources>
 
-    <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+    <!-- the top bar is the program's own (like Illustrator): logo, File, the pages; Windows' white title bar is gone -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
 
-        <!-- sidebar: folds to its icons (the arrow next to Dashboard); the names show as tooltips -->
-        <Border Grid.Column="0" Background="{DynamicResource LayerFillColorAltBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,1,0">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Width" Value="248" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding NavCollapsed}" Value="True">
-                            <Setter Property="Width" Value="68" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
-            <DockPanel Margin="10,18,10,12" LastChildFill="True">
-                <!-- NEURAINK brand: ink drop + name + tagline -->
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,4,22" FlowDirection="LeftToRight"
-                            Visibility="{Binding NavCollapsed, Converter={StaticResource InverseBoolToVis}}">
-                    <Image Source="pack://application:,,,/NEURAINK;component/Assets/neuraink.png" Width="40" Height="40" RenderOptions.BitmapScalingMode="HighQuality" />
-                    <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="NEURAINK" FontWeight="Bold" FontSize="17" />
-                        <TextBlock Text="{DynamicResource App.Tagline}" FontSize="10.5" Opacity="0.6" Margin="0,1,0,0" />
-                    </StackPanel>
-                </StackPanel>
-                <!-- folded: the drop, then the arrow that opens the menu again -->
-                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,14" Visibility="{Binding NavCollapsed, Converter={StaticResource BoolToVis}}">
-                    <Image Source="pack://application:,,,/NEURAINK;component/Assets/neuraink.png" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"
-                           HorizontalAlignment="Center" ToolTip="NEURAINK" />
-                    <Button Command="{Binding ToggleNavCommand}" Padding="8,5" Margin="0,14,0,0" HorizontalAlignment="Center" Focusable="False"
-                            ToolTip="{DynamicResource Nav.Expand}">
-                        <!-- a drawn chevron: mirrored with the layout in Arabic -->
-                        <Path Data="M2,1 L6,5 L2,9" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="8" Height="10" />
+    <Grid x:Name="Root" Background="{DynamicResource ShellBackgroundBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="36" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{DynamicResource ShellBarBrush}" BorderBrush="{DynamicResource ShellLineBrush}" BorderThickness="0,0,0,1">
+            <DockPanel LastChildFill="True">
+                <!-- window buttons (on the left in Arabic, like Windows) -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="MinButton" Style="{StaticResource CaptionButton}" ToolTip="{DynamicResource Win.Minimize}" Click="OnMinimize">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE921;" FontSize="10" />
+                    </Button>
+                    <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" ToolTip="{DynamicResource Win.Maximize}" Click="OnMaximize">
+                        <TextBlock x:Name="MaxGlyph" Style="{StaticResource Icon}" Text="&#xE922;" FontSize="10" />
+                    </Button>
+                    <Button x:Name="CloseButton" Style="{StaticResource CaptionCloseButton}" ToolTip="{DynamicResource Win.Close}" Click="OnClose">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8BB;" FontSize="10" />
                     </Button>
                 </StackPanel>
 
-                <TextBlock DockPanel.Dock="Bottom" Text="{Binding VersionText}" Style="{StaticResource Muted}" FontSize="11" Margin="8,8,0,0" FlowDirection="LeftToRight" HorizontalAlignment="Left"
-                           Visibility="{Binding NavCollapsed, Converter={StaticResource InverseBoolToVis}}" />
-
-                <ListBox ItemsSource="{Binding Nav}" SelectedItem="{Binding SelectedNav}"
-                         Background="Transparent" BorderThickness="0"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
-                    <ListBox.ItemContainerStyle>
-                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                            <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
-                            <Setter Property="ToolTip" Value="{x:Null}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding DataContext.NavCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                    <Setter Property="ToolTip" Value="{Binding Title}" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ListBox.ItemContainerStyle>
-                    <ListBox.ItemTemplate>
+                <!-- the logo only, then File and the pages: plain words, no icons -->
+                <Image DockPanel.Dock="Left" Source="pack://application:,,,/NEURAINK;component/Assets/neuraink.png" Width="20" Height="20" Margin="12,0,8,0"
+                       RenderOptions.BitmapScalingMode="HighQuality" ToolTip="NEURAINK" />
+                <Menu DockPanel.Dock="Left" Background="Transparent" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+                    <MenuItem x:Name="FileMenu" Header="{DynamicResource Menu.File}" Padding="10,6">
+                        <MenuItem Header="{DynamicResource Menu.New}" InputGestureText="Ctrl+N" Command="{Binding FileNewCommand}" />
+                        <MenuItem Header="{DynamicResource Menu.Open}" InputGestureText="Ctrl+O" Command="{Binding FileOpenCommand}" />
+                        <MenuItem x:Name="RecentMenu" Header="{DynamicResource Menu.Recent}" ItemsSource="{Binding RecentFiles}">
+                            <MenuItem.ItemContainerStyle>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                                    <Setter Property="Header" Value="{Binding Name}" />
+                                    <Setter Property="ToolTip" Value="{Binding Path}" />
+                                    <Setter Property="Command" Value="{Binding DataContext.FileOpenRecentCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                                    <Setter Property="CommandParameter" Value="{Binding Path}" />
+                                </Style>
+                            </MenuItem.ItemContainerStyle>
+                        </MenuItem>
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Menu.Save}" InputGestureText="Ctrl+S" Command="{Binding FileSaveCommand}" />
+                        <MenuItem Header="{DynamicResource Menu.SaveAs}" InputGestureText="Shift+Ctrl+S" Command="{Binding FileSaveAsCommand}" />
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Menu.Place}" InputGestureText="Shift+Ctrl+P" Command="{Binding FilePlaceCommand}" />
+                        <MenuItem Header="{DynamicResource Menu.Export}">
+                            <MenuItem Header="PNG…" Command="{Binding FileExportCommand}" CommandParameter="png" />
+                            <MenuItem Header="SVG…" Command="{Binding FileExportCommand}" CommandParameter="svg" />
+                            <MenuItem Header="PDF…" Command="{Binding FileExportCommand}" CommandParameter="pdf" />
+                        </MenuItem>
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Menu.Close}" InputGestureText="Ctrl+W" Command="{Binding FileCloseCommand}" />
+                        <MenuItem Header="{DynamicResource Menu.Exit}" Click="OnClose" />
+                    </MenuItem>
+                </Menu>
+                <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Nav}" VerticalAlignment="Stretch" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid>
-                                <!-- open: icon, name, count / Soon; the first row has the arrow that folds the menu -->
-                                <DockPanel x:Name="Full" Margin="4,8,4,8">
-                                    <Button x:Name="Fold" DockPanel.Dock="Right" Padding="5,2" Margin="6,0,0,0" VerticalAlignment="Center" Focusable="False" Visibility="Collapsed"
-                                            Command="{Binding DataContext.ToggleNavCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                            Background="Transparent" BorderThickness="0" ToolTip="{DynamicResource Nav.Collapse}">
-                                        <!-- inside the list the chevron is not turned by the layout: it is chosen by the language -->
-                                        <Path Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="8" Height="10">
-                                            <Path.Style>
-                                                <Style TargetType="Path">
-                                                    <Setter Property="Data" Value="M6,1 L2,5 L6,9" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding FlowDirection, RelativeSource={RelativeSource AncestorType=Window}}" Value="RightToLeft">
-                                                            <Setter Property="Data" Value="M2,1 L6,5 L2,9" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Path.Style>
-                                        </Path>
-                                    </Button>
-                                    <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Padding="7,0"
-                                            Visibility="{Binding IsSoon, Converter={StaticResource BoolToVis}}">
-                                        <TextBlock Text="{DynamicResource Common.Soon}" FontSize="10.5" />
-                                    </Border>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Count}" FontSize="11" Opacity="0.6" VerticalAlignment="Center" Margin="8,0,0,0"
-                                               FlowDirection="LeftToRight" />
-                                    <Grid Width="16" Margin="0,0,12,0" VerticalAlignment="Center">
-                                        <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
-                                        <Path Data="{Binding Icon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Stretch="Uniform" Height="17"
-                                              Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
-                                    </Grid>
-                                    <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                </DockPanel>
-                                <!-- folded: the icon only -->
-                                <Grid x:Name="IconOnly" HorizontalAlignment="Center" Margin="0,9" Visibility="Collapsed">
-                                    <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="16" Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
-                                    <Path Data="{Binding Icon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Stretch="Uniform" Height="19"
-                                          Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
-                                </Grid>
-                            </Grid>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding IsFirst}" Value="True">
-                                    <Setter TargetName="Fold" Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding DataContext.NavCollapsed, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                    <Setter TargetName="Full" Property="Visibility" Value="Collapsed" />
-                                    <Setter TargetName="IconOnly" Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
+                            <Button Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
+                                    Focusable="False" Cursor="Hand">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Grid x:Name="Box" Background="Transparent">
+                                            <TextBlock x:Name="Label" Text="{Binding Title}" FontSize="13" Margin="11,0" VerticalAlignment="Center" Opacity="0.75"
+                                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            <Border x:Name="Line" Height="2" VerticalAlignment="Bottom" Margin="9,0" Background="{DynamicResource BrandBrush}" Visibility="Collapsed" />
+                                        </Grid>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Box" Property="Background" Value="#18808080" />
+                                                <Setter TargetName="Label" Property="Opacity" Value="1" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter TargetName="Label" Property="Opacity" Value="1" />
+                                                <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                                                <Setter TargetName="Line" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsSoon}" Value="True">
+                                                <Setter TargetName="Label" Property="Opacity" Value="0.38" />
+                                                <Setter Property="Cursor" Value="Arrow" />
+                                                <Setter Property="ToolTip" Value="{DynamicResource Common.Soon}" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
                         </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- the rest of the bar moves the window (double-click: maximize) -->
+                <Border Background="Transparent" />
             </DockPanel>
         </Border>
 
         <!-- page -->
-        <ContentControl Grid.Column="1" Content="{Binding CurrentPage}" Margin="24,22,28,20" Focusable="False" />
+        <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" Margin="24,16,28,20" Focusable="False" />
         <!-- a long job (adding a folder of pieces …) -->
-        <Border Grid.Column="1" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,26" Padding="16,9" CornerRadius="10"
+        <Border Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,26" Padding="16,9" CornerRadius="10"
                 Background="#F21C1C1E" BorderBrush="{DynamicResource BrandBrush}" BorderThickness="1"
                 Visibility="{Binding BusyText, Converter={StaticResource NonEmptyToVis}}">
             <StackPanel Orientation="Horizontal">

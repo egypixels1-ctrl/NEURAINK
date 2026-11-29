@@ -22,7 +22,7 @@ public partial class App : Application
 
         var window = new MainWindow();
         MainWindow = window;
-        AccentService.Apply(ThemeService.Accent, ThemeService.Current == AppTheme.Light);
+        AccentService.Apply(ThemeService.Accent, ThemeService.IsLight);
         window.FlowDirection = LanguageService.CurrentFlow;
         var vm = new MainViewModel(settings);
         window.DataContext = vm;
@@ -31,6 +31,9 @@ public partial class App : Application
         // --page <dashboard|library|annotate|annotate-demo|letters|settings|colorpicker>  (screenshot smoke test)
         var i = Array.IndexOf(e.Args, "--page");
         if (i >= 0 && i + 1 < e.Args.Length) ScreenshotPage(vm, window, e.Args[i + 1].ToLowerInvariant());
+        // opened from Explorer ("Open with ▸ NEURAINK" on a .ai, or a picture): the document opens
+        if (e.Args.FirstOrDefault(a => !a.StartsWith("--") && File.Exists(a)) is { } doc)
+            Dispatcher.BeginInvoke(() => vm.OpenDocument(doc), DispatcherPriority.ContextIdle);
     }
 
     private void ScreenshotPage(MainViewModel vm, Window window, string arg)
@@ -118,6 +121,67 @@ public partial class App : Application
                     Check(made?.Taper is { Length: > 2 }, "tarteesh: the stroke has no tarteesh");
                     a.UseCurvature();
                     a.SelectStroke(made);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "file-menu":
+                // the top bar: logo, File (open), the pages
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (window.FindName("FileMenu") is System.Windows.Controls.MenuItem m) m.IsSubmenuOpen = true;
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "theme-graphite":
+                ThemeService.Apply(AppTheme.Graphite);
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() => DemoBrush(vm.Annotate), DispatcherPriority.ContextIdle);
+                break;
+            case "theme-silver":
+                ThemeService.Apply(AppTheme.Silver);
+                vm.Go(vm.LibraryPage);
+                break;
+            case "settings-shortcuts":
+                vm.Go(vm.SettingsPage);
+                Dispatcher.BeginInvoke(() => vm.SettingsPage.ToggleShortcutsCommand.Execute(null), DispatcherPriority.ContextIdle);
+                break;
+            case "layers":
+                // the Layers panel: strokes, a group (Ctrl+G), a new layer collecting one stroke
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    DemoBrush(a);
+                    var strokes = a.Ann.Segments.Where(x => x.Kind == "stroke").ToList();
+                    if (strokes.Count >= 3)
+                    {
+                        a.UseSelect();
+                        a.Selection.Clear(); a.Selection.Add(strokes[0]); a.Selection.Add(strokes[1]);
+                        a.GroupSelection();
+                        a.Selection.Clear(); a.Selection.Add(strokes[^1]);
+                        a.NewSublayerCommand.Execute(null);
+                    }
+                    Check(a.LayerRows.Count(r => r.IsLayer) >= 2 && a.LayerRows.Any(r => r.Kind == "group"), "layers: no second layer or group in the panel");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "ai-roundtrip":
+                // File ▸ Save As .ai, then File ▸ Open of it: everything back, live, in a new tab
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (vm.NewArtboard("محمد", 1600, 1200) is not { } board) return;
+                    vm.OpenAnnotate(board.Id);
+                    var refPic = vm.Library.Items.Select(i => vm.FullPath(i.Png)).FirstOrDefault(File.Exists);
+                    if (refPic != null) vm.Annotate.SetReference(refPic);
+                    DemoBrush(vm.Annotate);
+                    int n = vm.Annotate.Ann.Segments.Count(x => x.Kind == "stroke");
+                    var path = Path.Combine(Path.GetTempPath(), "neuraink-roundtrip.ai");
+                    vm.Annotate.SaveInPlace();
+                    bool written = vm.Annotate.WriteDocument(path);
+                    var pkg = Services.DocumentFiles.ReadAi(path);
+                    Check(written && pkg?.Annotation?.Segments.Count(x => x.Kind == "stroke") == n && (refPic == null || pkg.Pictures.Count == 1),
+                        "ai-roundtrip: the .ai did not carry the drawings and pictures back");
+                    var bytes = File.ReadAllBytes(path);
+                    Check(System.Text.Encoding.ASCII.GetString(bytes, 0, 8).StartsWith("%PDF-"), "ai-roundtrip: the .ai is not PDF-compatible");
+                    vm.OpenDocument(path);
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "scissors-anchors":

@@ -62,6 +62,9 @@ public partial class AnnotateView : UserControl
             _vm.AskSaveDialog = AskSave;
             _vm.SavingView += OnSavingView;
             _vm.PropertyChanged += OnVmChanged;
+            _vm.PicturesChanged += UpdateReference;
+            _vm.AskName = (title, value) => TextPromptWindow.Ask(title, "", value);
+            _vm.LocateRow += OnLocateRow;
             UpdateReference();
             Draw();
         }
@@ -76,8 +79,7 @@ public partial class AnnotateView : UserControl
             case nameof(AnnotateViewModel.Hint):
                 if (_vm != null && _vm.Hint != _lastHint && _vm.Hint.Length > 0) { _lastHint = _vm.Hint; PulseHint(); }
                 break;
-            case nameof(AnnotateViewModel.RefX) or nameof(AnnotateViewModel.RefY) or nameof(AnnotateViewModel.RefScale)
-                or nameof(AnnotateViewModel.Reference) or nameof(AnnotateViewModel.AdjustReference):
+            case nameof(AnnotateViewModel.RefOpacity) or nameof(AnnotateViewModel.IsArtboard):
                 UpdateReference();
                 break;
         }
@@ -206,19 +208,21 @@ public partial class AnnotateView : UserControl
         e.Handled = true;
     }
 
-    /// <summary>Places the artboard's reference picture (position, scale) and its frame while adjusting.</summary>
+    /// <summary>Places the artboard's reference pictures (each at its place and size; hidden ones and hidden layers not shown).</summary>
     private void UpdateReference()
     {
-        if (_vm?.Reference is not { } r) { RefPic.Visibility = Visibility.Collapsed; RefFrame.Visibility = Visibility.Collapsed; return; }
-        RefPic.Visibility = Visibility.Visible;
-        double w = r.PixelWidth * _vm.RefScale, h = r.PixelHeight * _vm.RefScale;
-        RefPic.Width = w; RefPic.Height = h;
-        Canvas.SetLeft(RefPic, _vm.RefX); Canvas.SetTop(RefPic, _vm.RefY);
-        RefFrame.Width = w; RefFrame.Height = h;
-        RefFrame.BorderThickness = new Thickness(2 / _zoom);
-        Canvas.SetLeft(RefFrame, _vm.RefX); Canvas.SetTop(RefFrame, _vm.RefY);
-        RefFrame.Visibility = _vm.AdjustReference ? Visibility.Visible : Visibility.Collapsed;
+        RefLayer.Children.Clear();
+        if (_vm == null) return;
         if (_vm.Image is { } img) { RefLayer.Width = img.PixelWidth; RefLayer.Height = img.PixelHeight; }
+        foreach (var pic in _vm.Pictures)
+        {
+            if (pic.Image == null || pic.Data.Hidden || _vm.IsLayerHidden(pic.Data.Layer)) continue;
+            var r = pic.Rect;
+            var im = new Image { Source = pic.Image, Stretch = Stretch.Fill, Width = r.Width, Height = r.Height, Opacity = _vm.RefOpacity };
+            RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
+            Canvas.SetLeft(im, r.X); Canvas.SetTop(im, r.Y);
+            RefLayer.Children.Add(im);
+        }
     }
 
     private void OnOpened() => Dispatcher.BeginInvoke(() => { ShowTabView(); Focus(); }, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -309,11 +313,6 @@ public partial class AnnotateView : UserControl
             ZoomAt(_zoom * (e.Delta > 0 ? 1.15 : 1 / 1.15), e.GetPosition(Scroller));
             return;
         }
-        if (_vm is { AdjustReference: true, IsArtboard: true })
-        {
-            _vm.ScaleReference(e.Delta > 0 ? 1.06 : 1 / 1.06, e.GetPosition(Overlay));
-            e.Handled = true;
-        }
     }
 
     /// <summary>A small label by the mouse for a moment (the brush angle or size).</summary>
@@ -369,13 +368,6 @@ public partial class AnnotateView : UserControl
         var p = e.GetPosition(Overlay);
         if (_vm.IsDrawPen || _vm.IsCurvatureMode) p = _vm.Snap(p, 6 / _zoom);   // pen anchors and Curvature points snap to the guides
         if (_vm.Tool is "entry" or "exit") { _vm.Click(p, 10 / _zoom); return; }
-        if (_vm is { AdjustReference: true, IsArtboard: true })
-        {
-            _refDrag = p;
-            Overlay.CaptureMouse();
-            e.Handled = true;
-            return;
-        }
         if (_vm.IsSelectMode) { SelectDown(p, e); return; }
         if (_vm.IsScissorsMode) { _vm.CutAt(p, 6 / _zoom); e.Handled = true; return; }
         if (_vm.IsKnifeMode) { _knife = [p]; Overlay.CaptureMouse(); e.Handled = true; return; }
@@ -429,7 +421,6 @@ public partial class AnnotateView : UserControl
         if (_vm == null) return;
         var p = e.GetPosition(Overlay);
         _mouse = p;
-        if (_refDrag is { } rd && e.LeftButton == MouseButtonState.Pressed) { _vm.MoveReference(p - rd); _refDrag = p; return; }
         if (_vm.IsSelectMode) { SelectMove(p, e); return; }
         if (_vm.IsKnifeMode || _vm.IsScissorsMode)
         {
@@ -679,10 +670,10 @@ public partial class AnnotateView : UserControl
                 Draw();
                 return;
             }
-            if (hit == null && _vm.HitReference(p))
+            if (hit == null && _vm.HitPicture(p) is { } pic)
             {
-                // the reference picture (under the drawings): taken and moved like a drawing
-                if (!_vm.ReferenceSelected || shift) _vm.SelectReference(shift);
+                // a reference picture (under the drawings): taken and moved like a drawing
+                if (!_vm.PictureSelection.Contains(pic) || shift) _vm.SelectPicture(pic, shift);
                 _tMode = "move"; _tBox = _vm.SelectionBounds(); _vm.BeginTransform();
             }
             else if (hit == null) { if (!shift) _vm.ClearSelection(); _tMode = "marquee"; }
@@ -1069,6 +1060,8 @@ public partial class AnnotateView : UserControl
             case Key.Delete:
                 if (!(_vm.IsSelectMode ? _vm.DeleteSelection() : _vm.IsCurvatureMode && _vm.CurvPoint >= 0 ? _vm.DeleteCurvPoint() : _vm.DeleteSelectedStroke())) return;
                 break;
+            case Key.G when ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0: _vm.UngroupSelection(); break;
+            case Key.G when ctrl: _vm.GroupSelection(); break;
             case Key.Z when ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0: _vm.RedoStep(); break;
             case Key.Z when ctrl: _vm.UndoStep(); break;
             case Key.Y when ctrl: _vm.RedoStep(); break;
@@ -1125,7 +1118,8 @@ public partial class AnnotateView : UserControl
                 : _vm.IsScissorsMode || _vm.IsKnifeMode ? Cursors.Cross
                 : _vm.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
 
-        foreach (var s in _vm.Ann.Segments)
+        _vm.SyncLayerSelection();
+        foreach (var s in _vm.DrawOrder().Where(x => !_vm.IsHidden(x)))
         {
             var c = _vm.ColorOf(s);
             bool on = s.Kind != "exclude" && s.Chip == _vm.Active;
@@ -1148,7 +1142,7 @@ public partial class AnnotateView : UserControl
         }
 
         // brush strokes: the letter traced with the calligraphic nib, in its colour
-        foreach (var s in _vm.Ann.Segments.Where(x => x.Stroke is { Count: > 0 } && x.Brush != null))
+        foreach (var s in _vm.DrawOrder().Where(x => x.Stroke is { Count: > 0 } && x.Brush != null && !_vm.IsHidden(x)))
         {
             var c = _vm.ColorOf(s);
             Overlay.Children.Add(new Shapes.Path
@@ -1485,5 +1479,57 @@ public partial class AnnotateView : UserControl
         Canvas.SetLeft(e, x - r);
         Canvas.SetTop(e, y - r);
         (into ?? Overlay.Children).Add(e);
+    }
+
+    // ------------------------------------------------------------------ Layers | Artboards panel
+    private void OnPanelTab(object sender, RoutedEventArgs e)
+    {
+        if (LayersList == null || ArtboardsList == null) return;
+        bool layers = LayersTab.IsChecked == true;
+        LayersList.Visibility = LayersBar.Visibility = layers ? Visibility.Visible : Visibility.Collapsed;
+        ArtboardsList.Visibility = ArtboardsBar.Visibility = layers ? Visibility.Collapsed : Visibility.Visible;
+        if (!layers) _vm?.RefreshArtboards();
+    }
+
+    private Point? _rowDown;
+    private LayerRow? _rowDrag;
+
+    private void OnLayerRowDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.DataContext is not LayerRow r) return;
+        if (e.ClickCount == 2) { _vm.RenameRow(r); e.Handled = true; return; }
+        bool add = (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
+        _vm.ClickRow(r, add);
+        _rowDown = e.GetPosition(LayersList);
+        _rowDrag = r;
+    }
+
+    private void OnLayerRowMove(object sender, MouseEventArgs e)
+    {
+        if (_rowDown is not { } d || _rowDrag is not { } r || e.LeftButton != MouseButtonState.Pressed) { _rowDown = null; return; }
+        if ((e.GetPosition(LayersList) - d).Length < 5) return;
+        _rowDown = null;
+        try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(LayerRow), r), DragDropEffects.Move); } catch { }
+        _rowDrag = null;
+    }
+
+    private void OnLayerRowDrop(object sender, DragEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.DataContext is not LayerRow to) return;
+        if (e.Data.GetData(typeof(LayerRow)) is LayerRow from && from != to) _vm.MoveRow(from, to);
+        e.Handled = true;
+    }
+
+    private void OnLocateRow(LayerRow row)
+    {
+        LayersTab.IsChecked = true;
+        Dispatcher.BeginInvoke(() => LayersList.ScrollIntoView(row), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private void OnArtboardRowDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.DataContext is not ArtboardRow r) return;
+        if (e.ClickCount == 2) { _vm.RenameArtboardCommand.Execute(r); e.Handled = true; return; }
+        _vm.OpenArtboardCommand.Execute(r);
     }
 }

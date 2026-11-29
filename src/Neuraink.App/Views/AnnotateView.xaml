@@ -62,13 +62,7 @@
             <!-- ============ tool bar: Save as vector, Pen tool, Brush ============ -->
             <Border Grid.Column="0" Style="{StaticResource Card}" Padding="5,8" CornerRadius="10" VerticalAlignment="Stretch" FlowDirection="LeftToRight">
                 <StackPanel>
-                    <Button Command="{Binding ExportPdfCommand}" ToolTip="{DynamicResource Pdf.Export}" Style="{StaticResource RailButton}">
-                        <Grid>
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8A5;" FontSize="16" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <TextBlock Text="PDF" FontSize="6" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                        </Grid>
-                    </Button>
-                    <Border Height="1" Margin="4,2,4,8" Background="{DynamicResource CardStrokeColorDefaultBrush}" />
+                    <!-- (PDF moved to File ▸ Export, with PNG, SVG and the .ai document) -->
                     <Button Command="{Binding UseSelectCommand}" ToolTip="{DynamicResource Tool.Select}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
@@ -228,8 +222,6 @@
                                     <Image x:Name="Pic" Source="{Binding Image}" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" Opacity="{Binding PictureOpacityValue}" />
                                     <!-- artboard: the reference picture (moved / scaled / faded; never part of the data) -->
                                     <Canvas x:Name="RefLayer" IsHitTestVisible="False" ClipToBounds="True">
-                                        <Image x:Name="RefPic" Source="{Binding Reference}" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" Opacity="{Binding RefOpacity}" />
-                                        <Border x:Name="RefFrame" BorderBrush="#FF3B82F6" BorderThickness="2" Visibility="{Binding AdjustReference, Converter={StaticResource BoolToVis}}" />
                                     </Canvas>
                                     <Canvas x:Name="Overlay" Background="Transparent" Cursor="Pen" MouseLeftButtonDown="OnOverlayDown" MouseMove="OnOverlayMove" MouseLeftButtonUp="OnOverlayUp" MouseLeave="OnOverlayLeave"
                                             MouseRightButtonDown="OnOverlayRight" />
@@ -584,63 +576,140 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="14">
-                        <StackPanel>
-                            <TextBlock Text="{DynamicResource Ann.Keys}" Style="{StaticResource SectionTitle}" />
+                    <!-- ============ Layers | Artboards (like Illustrator); the shortcuts are in Settings ============ -->
+                    <Border Style="{StaticResource Card}" Padding="0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="10,8,10,4">
+                                <RadioButton x:Name="LayersTab" Content="{DynamicResource Layers.Title}" GroupName="panelTab" IsChecked="True" Style="{StaticResource PanelTab}" Checked="OnPanelTab" />
+                                <RadioButton x:Name="ArtboardsTab" Content="{DynamicResource Artboards.Title}" GroupName="panelTab" Style="{StaticResource PanelTab}" Checked="OnPanelTab" />
+                            </StackPanel>
+                            <!-- Layers: bottom bar (count, locate, new sublayer, new layer, delete) -->
+                            <DockPanel x:Name="LayersBar" DockPanel.Dock="Bottom" Margin="10,4,8,8">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding LocateObjectCommand}" ToolTip="{DynamicResource Layers.Locate}"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" /></Button>
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewSublayerCommand}" ToolTip="{DynamicResource Layers.NewSub}"><TextBlock Style="{StaticResource Icon}" Text="&#xE8F4;" FontSize="13" /></Button>
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewLayerCommand}" ToolTip="{DynamicResource Layers.New}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding DeleteLayerSelectionCommand}" ToolTip="{DynamicResource Layers.Delete}"><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" /></Button>
+                                </StackPanel>
+                                <TextBlock Text="{Binding LayersCount}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <!-- Artboards: bottom bar (new, delete) -->
+                            <DockPanel x:Name="ArtboardsBar" DockPanel.Dock="Bottom" Margin="10,4,8,8" Visibility="Collapsed">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewArtboardCommand}" ToolTip="{DynamicResource Board.New}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
+                                </StackPanel>
+                                <TextBlock Text="{Binding ArtboardRows.Count, StringFormat='{}{0}'}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
+                            </DockPanel>
                             <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
-                                </Grid.RowDefinitions>
-                                <Border Grid.Row="0" Style="{StaticResource Kbd}"><TextBlock Text="Click / Drag" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{DynamicResource Key.Pen}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="1" Style="{StaticResource Kbd}"><TextBlock Text="Space" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{DynamicResource Key.Space}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="2" Style="{StaticResource Kbd}"><TextBlock Text="Enter" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{DynamicResource Key.Enter}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="3" Style="{StaticResource Kbd}"><TextBlock Text="Backspace" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{DynamicResource Key.Back}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="4" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl+Z · Ctrl+Shift+Z" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{DynamicResource Key.Undo}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="5" Style="{StaticResource Kbd}"><TextBlock Text="Tab" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{DynamicResource Key.Tab}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="6" Style="{StaticResource Kbd}"><TextBlock Text="S" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="6" Grid.Column="1" Text="{DynamicResource Key.S}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="7" Style="{StaticResource Kbd}"><TextBlock Text="1 – 8" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="7" Grid.Column="1" Text="{DynamicResource Key.Num}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="10" Style="{StaticResource Kbd}"><TextBlock Text="Alt + Wheel" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="10" Grid.Column="1" Text="{DynamicResource Key.AltWheel}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="11" Style="{StaticResource Kbd}"><TextBlock Text="Alt + Drag" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="11" Grid.Column="1" Text="{DynamicResource Key.AltDrag}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="9" Style="{StaticResource Kbd}"><TextBlock Text="Shift" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="9" Grid.Column="1" Text="{DynamicResource Key.Shift}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="8" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl+Wheel" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="8" Grid.Column="1" Text="{DynamicResource Key.Wheel}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
-                                <Border Grid.Row="12" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl + Click" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="12" Grid.Column="1" Text="{DynamicResource Key.CtrlClick}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="13" Style="{StaticResource Kbd}"><TextBlock Text="Delete" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="13" Grid.Column="1" Text="{DynamicResource Key.Delete}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="14" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl+Tab · Ctrl+W" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="14" Grid.Column="1" Text="{DynamicResource Key.Tabs}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="15" Style="{StaticResource Kbd}"><TextBlock Text="Right click" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="15" Grid.Column="1" Text="{DynamicResource Key.RightClick}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="16" Style="{StaticResource Kbd}"><TextBlock Text="V" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="16" Grid.Column="1" Text="{DynamicResource Key.V}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="17" Style="{StaticResource Kbd}"><TextBlock Text="Shift + ~" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="17" Grid.Column="1" Text="{DynamicResource Key.Curvature}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="18" Style="{StaticResource Kbd}"><TextBlock Text="X + Wheel" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="18" Grid.Column="1" Text="{DynamicResource Key.XWheel}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="19" Style="{StaticResource Kbd}"><TextBlock Text="C · K" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="19" Grid.Column="1" Text="{DynamicResource Key.Cut}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="20" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl + R" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="20" Grid.Column="1" Text="{DynamicResource Key.Rulers}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
-                                <Border Grid.Row="21" Style="{StaticResource Kbd}"><TextBlock Text="Ctrl + ;" FontSize="11" /></Border>
-                                <TextBlock Grid.Row="21" Grid.Column="1" Text="{DynamicResource Key.Guides}" Style="{StaticResource Muted}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <ListBox x:Name="LayersList" ItemsSource="{Binding LayerRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent"
+                                         VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
+                                         HorizontalContentAlignment="Stretch" Padding="0" SelectionMode="Single">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0" />
+                                            <Setter Property="Focusable" Value="False" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border x:Name="Row" Height="30" Background="Transparent" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"
+                                                    MouseLeftButtonDown="OnLayerRowDown" MouseMove="OnLayerRowMove" Drop="OnLayerRowDrop" AllowDrop="True">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="26" />
+                                                        <ColumnDefinition Width="22" />
+                                                        <ColumnDefinition Width="3" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="18" />
+                                                        <ColumnDefinition Width="30" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="24" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Button Grid.Column="0" Style="{StaticResource RowIconButton}" Command="{Binding DataContext.ToggleRowHiddenCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Layers.Eye}">
+                                                        <TextBlock x:Name="Eye" Style="{StaticResource Icon}" Text="&#xE7B3;" FontSize="12" />
+                                                    </Button>
+                                                    <Button Grid.Column="1" Style="{StaticResource RowIconButton}" Command="{Binding DataContext.ToggleRowLockedCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Layers.Lock}">
+                                                        <TextBlock x:Name="Lock" Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="11" Opacity="0" />
+                                                    </Button>
+                                                    <Border Grid.Column="2" Background="{Binding LayerBrush}" Margin="0,3" />
+                                                    <Border Grid.Column="3" Width="{Binding Depth, Converter={StaticResource DepthToWidth}}" />
+                                                    <Button Grid.Column="4" x:Name="Chevron" Style="{StaticResource RowIconButton}" Command="{Binding DataContext.ToggleRowExpandedCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" Visibility="Hidden">
+                                                        <TextBlock x:Name="ChevronGlyph" Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" />
+                                                    </Button>
+                                                    <Border Grid.Column="5" Width="24" Height="22" Background="White" BorderBrush="#40808080" BorderThickness="1" Margin="2,0">
+                                                        <Grid>
+                                                            <Path Data="{Binding Thumb}" Fill="{Binding ThumbBrush}" Stretch="Uniform" Margin="2" />
+                                                            <Image Source="{Binding Image}" Stretch="Uniform" Margin="1" />
+                                                        </Grid>
+                                                    </Border>
+                                                    <TextBlock x:Name="RowName" Grid.Column="6" Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" Margin="6,0,4,0" TextTrimming="CharacterEllipsis" />
+                                                    <Ellipse x:Name="Target" Grid.Column="7" Width="9" Height="9" Stroke="{DynamicResource TextFillColorSecondaryBrush}" StrokeThickness="1" />
+                                                </Grid>
+                                            </Border>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Hidden}" Value="True">
+                                                    <Setter TargetName="Eye" Property="Opacity" Value="0.25" />
+                                                    <Setter TargetName="RowName" Property="Opacity" Value="0.5" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Locked}" Value="True">
+                                                    <Setter TargetName="Lock" Property="Opacity" Value="1" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsContainer}" Value="True">
+                                                    <Setter TargetName="Chevron" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Expanded}" Value="False">
+                                                    <Setter TargetName="ChevronGlyph" Property="Text" Value="&#xE76C;" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsLayer}" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Current}" Value="True">
+                                                    <Setter TargetName="RowName" Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding Selected}" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                                    <Setter TargetName="Target" Property="Fill" Value="{Binding LayerBrush}" />
+                                                    <Setter TargetName="Target" Property="Stroke" Value="{Binding LayerBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <ListBox x:Name="ArtboardsList" ItemsSource="{Binding ArtboardRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Visibility="Collapsed">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Height="40" Background="Transparent" MouseLeftButtonDown="OnArtboardRowDown">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DeleteArtboardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Common.Delete}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="11" />
+                                                </Button>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DuplicateArtboardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Artboards.Duplicate}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="11" />
+                                                </Button>
+                                                <Border Width="34" Height="34" Background="White" BorderBrush="#40808080" BorderThickness="1" Margin="4,0,8,0">
+                                                    <Path Data="{Binding Thumb}" Fill="Black" Stretch="Uniform" Margin="2" />
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock x:Name="AbName" Text="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Info}" FontSize="10.5" Opacity="0.6" FlowDirection="LeftToRight" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsOpen}" Value="True">
+                                                    <Setter TargetName="AbName" Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </Grid>
-                        </StackPanel>
+                        </DockPanel>
                     </Border>
                 </StackPanel>
             </ScrollViewer>

@@ -40,7 +40,7 @@ public partial class ColorPickerWindow : Window
         Loaded += (_, _) =>
         {
             // the accent of the program also on this window (OK button, focus)
-            AccentService.Apply(ThemeService.Accent, ThemeService.Current == Neuraink.Core.AppTheme.Light);
+            AccentService.Apply(ThemeService.Accent, ThemeService.IsLight);
             HexBox.Focus();
             HexBox.SelectAll();
         };

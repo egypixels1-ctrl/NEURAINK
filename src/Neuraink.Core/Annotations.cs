@@ -79,6 +79,13 @@ public sealed class Segment
     [JsonPropertyName("fidelity")] public int Fidelity { get; set; } = 4;
     /// <summary>Brush strokes: their order in the piece (1, 2, 3 …) — the calligrapher's sequence.</summary>
     [JsonPropertyName("order")] public int Order { get; set; }
+    /// <summary>Layers panel: the layer (0 until placed), a group it belongs to, its own name, and whether it is hidden or locked.
+    /// Only for organising the work: what a drawing teaches the model does not depend on them.</summary>
+    [JsonPropertyName("layer")] public int Layer { get; set; }
+    [JsonPropertyName("group")] public int? Group { get; set; }
+    [JsonPropertyName("name")] public string? Name { get; set; }
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("locked")] public bool Locked { get; set; }
     /// <summary>Brush strokes: the tarteesh (pointed end) of the stroke; null when it ends with the plain nib.</summary>
     [JsonPropertyName("taper")] public Taper? Taper { get; set; }
     [JsonPropertyName("entry")] public double[]? Entry { get; set; }
@@ -98,6 +105,8 @@ public sealed class Annotation
     /// <summary>Guides dragged from the rulers (like Illustrator): horizontal ones (y) and vertical ones (x), in pixels.</summary>
     [JsonPropertyName("guides_h")] public List<double> GuidesH { get; set; } = [];
     [JsonPropertyName("guides_v")] public List<double> GuidesV { get; set; } = [];
+    /// <summary>The layers of the Layers panel, top first (like Illustrator); one "Layer 1" when there are none.</summary>
+    [JsonPropertyName("layers")] public List<LayerInfo> Layers { get; set; } = [];
     [JsonPropertyName("savedAt")] public string SavedAt { get; set; } = "";
     /// <summary>Data format of this file (see <see cref="DataVersion.Schema"/>).</summary>
     [JsonPropertyName("schema")] public int Schema { get; set; }
@@ -193,4 +202,17 @@ public sealed class AnnotationStore
         try { File.Delete(PathOf(id)); } catch { }
         _states.Remove(id);
     }
+}
+
+/// <summary>A layer of the Layers panel.</summary>
+public sealed class LayerInfo
+{
+    [JsonPropertyName("id")] public int Id { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("locked")] public bool Locked { get; set; }
+    /// <summary>Its colour in the panel and on the selection (Illustrator's layer colours, in turn).</summary>
+    [JsonPropertyName("color")] public string Color { get; set; } = "#4F80FF";
+
+    public static readonly string[] Colors = ["#4F80FF", "#FF4F4F", "#4FFF4F", "#4F4FFF", "#FFFF4F", "#FF4FFF", "#4FFFFF", "#808080"];
 }

@@ -40,5 +40,14 @@ Source: "..\tools\diwani_triage.py"; DestDir: "{app}\tools"; Flags: ignoreversio
 Name: "{group}\NEURAINK"; Filename: "{app}\NEURAINK.exe"
 Name: "{autodesktop}\NEURAINK"; Filename: "{app}\NEURAINK.exe"; Tasks: desktopicon
 
+[Registry]
+; "Open with" for .ai files: NEURAINK is offered, Illustrator stays the default program (its icon, its double-click)
+Root: HKA; Subkey: "Software\Classes\NEURAINK.ai"; ValueType: string; ValueName: ""; ValueData: "NEURAINK document"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\NEURAINK.ai\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\NEURAINK.exe,0"
+Root: HKA; Subkey: "Software\Classes\NEURAINK.ai\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\NEURAINK.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.ai\OpenWithProgids"; ValueType: string; ValueName: "NEURAINK.ai"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\Applications\NEURAINK.exe\SupportedTypes"; ValueType: string; ValueName: ".ai"; ValueData: ""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\NEURAINK.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\NEURAINK.exe"" ""%1"""
+
 [Run]
 Filename: "{app}\NEURAINK.exe"; Description: "{cm:LaunchProgram,NEURAINK}"; Flags: nowait postinstall skipifsilent

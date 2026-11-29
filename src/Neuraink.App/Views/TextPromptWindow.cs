@@ -32,7 +32,7 @@ public sealed class TextPromptWindow : Window
         row.Children.Add(new Button { Content = Loc.T("Common.Cancel"), MinWidth = 96, Padding = new Thickness(0, 7, 0, 7), IsCancel = true, Margin = new Thickness(8, 0, 0, 0) });
         root.Children.Add(row);
         Content = root;
-        Loaded += (_, _) => { AccentService.Apply(ThemeService.Accent, ThemeService.Current == AppTheme.Light); _box.Focus(); _box.SelectAll(); };
+        Loaded += (_, _) => { AccentService.Apply(ThemeService.Accent, ThemeService.IsLight); _box.Focus(); _box.SelectAll(); };
     }
 
     public static string? Ask(string title, string hint, string value)
