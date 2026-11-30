@@ -16,11 +16,25 @@ public sealed partial class ChipVm : ObservableObject
     public string Letter => Chip.Ch;
     public string FormText => Loc.T("Form." + Arabic.FormKey(Chip.Form));
     public Brush ColorBrush => new SolidColorBrush(Color);
+    /// <summary>The colour on the dark panels: a black letter (the first one) shows light grey there, black on the paper.</summary>
+    public Color UiColor => Color.R * 0.3 + Color.G * 0.59 + Color.B * 0.11 < 60 ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color;
+    public Brush UiBrush => new SolidColorBrush(UiColor);
+    public Brush SoftBrush => new SolidColorBrush(Color.FromArgb(64, UiColor.R, UiColor.G, UiColor.B));
     /// <summary>First letter of a new word: a small gap before it.</summary>
     public Thickness Gap => Chip.Index > 0 && Chip.Word > 0 && IsFirstOfWord ? new Thickness(14, 0, 0, 0) : new Thickness(0);
     public bool IsFirstOfWord { get; init; }
+    /// <summary>The word the letter is in (for the tooltip).</summary>
+    public string Word { get; init; } = "";
+    /// <summary>"ل · initial · word سلمى" (a word of one letter: "و · isolated").</summary>
+    public string Tip => Word.Length > 1 ? $"{Letter} · {FormText} · {Loc.F("Chip.Word", Word)}" : $"{Letter} · {FormText}";
     [ObservableProperty] private bool _isActive;
     [ObservableProperty] private bool _isDone;
+}
+
+/// <summary>The letters of one word: a row of the Letters list.</summary>
+public sealed class ChipWord
+{
+    public List<ChipVm> Chips { get; } = [];
 }
 
 /// <summary>An anchor of the pen tool (Illustrator style): a click makes a corner, a drag pulls out its two handles.</summary>
@@ -46,6 +60,9 @@ public sealed partial class BrushItem : ObservableObject
     public double Roundness => Tip.Roundness;
     public string Details => $"{Tip.Angle:0}° · {Tip.Roundness * 100:0}% · {Tip.Size:0} · {Tip.Opacity * 100:0}%";
     [ObservableProperty] private bool _isSelected;
+    /// <summary>A brush dragged over this one lands above / below it (a line shows where).</summary>
+    [ObservableProperty] private bool _dropAbove;
+    [ObservableProperty] private bool _dropBelow;
 }
 
 /// <summary>Result of the Brush Options window.</summary>
@@ -162,6 +179,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
     public List<PenNode> Drawing { get; } = [];
     public List<ToolItem> Tools { get; }
     public ObservableCollection<ChipVm> Chips { get; } = [];
+    /// <summary>The Letters list: one row per word (a letter alone, like «و», is a row of its own).</summary>
+    public ObservableCollection<ChipWord> ChipWords { get; } = [];
     public ObservableCollection<SegmentRow> Segments { get; } = [];
 
     [ObservableProperty] private BitmapSource? _image;
@@ -195,8 +214,10 @@ public sealed partial class AnnotateViewModel : ObservableObject
         return b;
     }
 
+    /// <summary>The colour of a letter: the first is pure black (like ink), the next ones each their own hue.</summary>
     public static Color ChipColor(int i)
     {
+        if (i == 0) return Colors.Black;
         double h = (i * 67 + 200) % 360 / 60.0, s = 0.85, l = 0.58;
         double c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h % 2 - 1)), m = l - c / 2;
         (double r, double g, double b) = h switch
@@ -228,6 +249,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>The work of the tab in front is kept in it (another tab comes to the front).</summary>
     private void Stash()
     {
+        EndNudge();
         if (CurrentTab is not { } t) return;
         SavingView?.Invoke(t);
         if (Item == null) return;
@@ -279,7 +301,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
             if (tab != CurrentTab) Activate(tab);
             var answer = AskSaveDialog?.Invoke(Loc.F("Tabs.AskSave", tab.Text.Length > 0 ? tab.Text : tab.IdText)) ?? false;
             if (answer == null) return;
-            if (answer == true) SaveInPlace();
+            if (answer == true && !SaveInPlace()) return;
         }
         int idx = Tabs.IndexOf(tab);
         bool front = tab == CurrentTab;
@@ -347,7 +369,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private void ClearView(bool nothingLeft)
     {
         Item = null; HasItem = false; NothingLeft = nothingLeft; Image = null; Original = null; _board = null; Pictures.Clear(); PictureSelection.Clear(); NotifyReference();
-        Chips.Clear(); Segments.Clear(); Drawing.Clear(); CurrentStroke.Clear();
+        Chips.Clear(); ChipWords.Clear(); Segments.Clear(); Drawing.Clear(); CurrentStroke.Clear();
         SelectedOrder = 0;
         Hint = "";
         Redraw?.Invoke();
@@ -465,10 +487,16 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         var letters = Arabic.Letters(Ann.Text);
         Chips.Clear();
+        ChipWords.Clear();
         int lastWord = 0;
+        var words = letters.GroupBy(l => l.Word).ToDictionary(g => g.Key, g => string.Concat(g.Select(x => x.Ch)));
+        ChipWord? row = null;
         foreach (var l in letters)
         {
-            Chips.Add(new ChipVm { Chip = l, Color = ChipColor(l.Index), IsFirstOfWord = l.Word != lastWord });
+            var chip = new ChipVm { Chip = l, Color = ChipColor(l.Index), IsFirstOfWord = l.Word != lastWord, Word = words.GetValueOrDefault(l.Word, "") };
+            Chips.Add(chip);
+            if (row == null || chip.IsFirstOfWord) { row = new ChipWord(); ChipWords.Add(row); }
+            row.Chips.Add(chip);
             lastWord = l.Word;
         }
     }
@@ -1156,7 +1184,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         CurrentStroke.Clear();
         double smoothing = Math.Clamp(StreamLine / 100.0, 0, 1);
         // a part of the selected stroke drawn again (like Illustrator "Edit Selected Paths")
-        if (SelectedStroke is { } sel && _grabFrom == null && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { ResetLiveTaper(); Refresh(); return; }
+        if (SelectedStroke is { Filled: false } sel && _grabFrom == null && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { ResetLiveTaper(); Refresh(); return; }
         List<double[]>? fit = null;
         try { fit = pts.Count >= 2 ? StrokeGeometry.Fit(pts, zoom, Fidelity, smoothing) : null; } catch { fit = null; }
         var made = NewStroke();
@@ -1441,18 +1469,23 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         if (Item == null) return;
         if (Ann.Segments.Count == 0) { ShowToast(Loc.T("Ann.NeedBody")); return; }
+        if (!EnsureStyle()) return;   // an artboard: its style first (cancelled: nothing is saved)
         var (all, n) = SaveWork(Item, Ann);
+        PublishToLibrary();
         ShowToast(all ? Loc.F("Ann.Saved", n) : Loc.T("Ann.Partial"));
         if (CurrentTab != null) CurrentTab.IsDirty = false;
         OpenNext(Item.Id);
     }
 
-    /// <summary>Saves the tab in front without moving on (closing a tab: "Save").</summary>
-    public void SaveInPlace()
+    /// <summary>Saves the tab in front without moving on (Ctrl+S; closing a tab: "Save"). False when the style window was cancelled.</summary>
+    public bool SaveInPlace()
     {
-        if (Item == null || Ann.Segments.Count == 0) { if (CurrentTab != null) CurrentTab.IsDirty = false; return; }
+        if (Item == null || Ann.Segments.Count == 0) { if (CurrentTab != null) CurrentTab.IsDirty = false; return true; }
+        if (!EnsureStyle()) return false;
         SaveWork(Item, Ann);
+        PublishToLibrary();
         if (CurrentTab != null) CurrentTab.IsDirty = false;
+        return true;
     }
 
     /// <summary>Writes a segmentation and cuts its letters into the letter library: (every letter done, letters cut).</summary>
@@ -1513,7 +1546,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (CurrentTab is not { IsDirty: true } t) return true;
         var answer = AskSaveDialog?.Invoke(Loc.F("Tabs.AskSave", t.Text.Length > 0 ? t.Text : t.IdText)) ?? false;
         if (answer == null) return false;
-        if (answer == true) SaveInPlace();
+        if (answer == true && !SaveInPlace()) return false;
         t.IsDirty = false;
         return true;
     }

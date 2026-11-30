@@ -25,9 +25,11 @@ public sealed partial class AnnotateViewModel
 
     partial void OnEditModeChanged(string value)
     {
+        EndNudge();
         OnPropertyChanged(nameof(IsSelectMode)); OnPropertyChanged(nameof(IsCurvatureMode));
         OnPropertyChanged(nameof(IsDrawPen)); OnPropertyChanged(nameof(IsDrawBrush));
         OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode));
+        OnPropertyChanged(nameof(IsShapeMode));
         LastCut = null;
         // Scissors / Knife: the picked strokes show their anchors (to see where to cut); they stay shown after a cut
         if (value is "scissors" or "knife")
@@ -140,7 +142,7 @@ public sealed partial class AnnotateViewModel
         Redraw?.Invoke();
     }
 
-    public void ClearSelection() { Selection.Clear(); PictureSelection.Clear(); SelectedOrder = 0; CurvPoint = -1; Redraw?.Invoke(); LayersChanged?.Invoke(); }
+    public void ClearSelection() { EndNudge(); Selection.Clear(); PictureSelection.Clear(); SelectedOrder = 0; CurvPoint = -1; Redraw?.Invoke(); LayersChanged?.Invoke(); }
 
     /// <summary>A drawing picked: its letter becomes the active one (what is drawn next goes to it).</summary>
     private void FollowLetter(Segment s)
@@ -154,10 +156,12 @@ public sealed partial class AnnotateViewModel
     private List<Segment>? _base;
 
 
-    public void BeginTransform()
+    /// <summary>A move, scale or turn begins (<paramref name="checkpoint"/> false: the step of Ctrl+Z was taken already, e.g.
+    /// by the copies of an Alt-drag).</summary>
+    public void BeginTransform(bool checkpoint = true)
     {
         if (!HasSelection) return;
-        Checkpoint();
+        if (checkpoint) Checkpoint();
         _base = Selection.Select(Clone).ToList();
         BeginPictureTransform();
     }
@@ -180,13 +184,11 @@ public sealed partial class AnnotateViewModel
         Refresh();
     }
 
-    /// <summary>Arrow keys: a step of 1 pixel (Shift: 10).</summary>
+    /// <summary>One move by the arrow keys, ended at once (a run of presses goes through <see cref="NudgeBy"/>).</summary>
     public void Nudge(double dx, double dy)
     {
-        if (!HasSelection) return;
-        BeginTransform();
-        ApplyTransform(new Matrix(1, 0, 0, 1, dx, dy));
-        EndTransform();
+        NudgeBy(dx, dy);
+        EndNudge();
     }
 
     public bool DeleteSelection()
@@ -337,9 +339,18 @@ public sealed partial class AnnotateViewModel
     /// </summary>
     public (string Part, int K)? HitCurv(Point p, double r, double pathTol)
     {
-        if (SelectedStroke?.Fit is not { Count: > 0 } fit) return null;
+        if (SelectedStroke?.Fit is not { Count: > 0 } fit || FindCurv(fit, p, r, pathTol) is not { } f) return null;
+        return f.Part == "anchor" ? ("anchor", f.K) : ("path", InsertPoint(fit, f.K, f.T));
+    }
+
+    /// <summary>What the Curvature tool is over (nothing is changed): "anchor" (a point), "path" (a click adds a point) or null.</summary>
+    public string? CurvHover(Point p, double r, double pathTol) =>
+        SelectedStroke?.Fit is { Count: > 0 } fit ? FindCurv(fit, p, r, pathTol)?.Part : null;
+
+    private static (string Part, int K, double T)? FindCurv(List<double[]> fit, Point p, double r, double pathTol)
+    {
         var A = Anchors(fit);
-        for (int k = 0; k < A.Count; k++) if ((A[k] - p).Length <= r) return ("anchor", k);
+        for (int k = 0; k < A.Count; k++) if ((A[k] - p).Length <= r) return ("anchor", k, 0);
         int bestSeg = -1; double bestT = 0, bestD = pathTol;
         for (int i = 0; i < fit.Count; i++)
         {
@@ -353,8 +364,7 @@ public sealed partial class AnnotateViewModel
                 if (d < bestD) { bestD = d; bestSeg = i; bestT = t; }
             }
         }
-        if (bestSeg < 0) return null;
-        return ("path", InsertPoint(fit, bestSeg, bestT));
+        return bestSeg < 0 ? null : ("path", bestSeg, bestT);
     }
 
     /// <summary>A new point on the path: the curve is cut there, its shape unchanged (de Casteljau). Returns its index.</summary>

@@ -77,6 +77,8 @@ public sealed partial class LibraryTile : ObservableObject
     public string Text => Item.Text;
     public bool IsBest => Item.Tier.Length > 0;
     public bool IsArtboard => Item.IsArtboard;
+    /// <summary>A piece written on an artboard and saved into the library as a .ai document.</summary>
+    public bool IsAi => Item.IsAi;
     public string Badge => State switch
     {
         "done" => Loc.T("State.Done"),
@@ -102,6 +104,8 @@ public sealed partial class LibraryViewModel : ObservableObject
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private string _filter = "all";        // all | todo | done | rejected
     [ObservableProperty] private bool _singleWord;
+    /// <summary>Only the pieces saved from artboards (.ai).</summary>
+    [ObservableProperty] private bool _onlyAi;
     [ObservableProperty] private int _sortIndex;                 // 0 alphabetical (ا → ي), 1 frequent, 2 best, 3 file order, 4 added last
     [ObservableProperty] private string _countText = "";
     [ObservableProperty] private bool _hasMore;
@@ -125,6 +129,7 @@ public sealed partial class LibraryViewModel : ObservableObject
     partial void OnSearchChanged(string value) => Reload();
     partial void OnFilterChanged(string value) => Reload();
     partial void OnSingleWordChanged(bool value) => Reload();
+    partial void OnOnlyAiChanged(bool value) => Reload();
     partial void OnSortIndexChanged(int value) => Reload();
 
     public void Reload()
@@ -134,10 +139,11 @@ public sealed partial class LibraryViewModel : ObservableObject
         var lib = _main.Library;
         LibraryMissing = !lib.Found;
         var q = (Search ?? "").Trim();
-        // the artboards (handwritten pieces) first, then the library
-        IEnumerable<LibraryItem> items = _main.Artboards.All().Select(_main.Artboards.ToItem).Concat(lib.Items);
+        // the artboards not saved into a style yet (handwritten pieces) first, then the library (the saved ones are its "ai" pieces)
+        IEnumerable<LibraryItem> items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style)).Select(_main.Artboards.ToItem).Concat(lib.Items);
         if (q.Length > 0) items = items.Where(i => i.Text.Contains(q, StringComparison.Ordinal) || i.File.Contains(q, StringComparison.OrdinalIgnoreCase));
         if (SingleWord) items = items.Where(i => i.Words == 1);
+        if (OnlyAi) items = items.Where(i => i.IsAi);
         items = Filter switch
         {
             "todo" => items.Where(i => _main.Annotations.State(i.Id) == ""),
@@ -370,6 +376,84 @@ public sealed partial class LettersViewModel(MainViewModel main) : ObservableObj
     }
 }
 
+// ====================================================================== Library ▸ Tashkeel / Ornaments
+/// <summary>A tashkeel or ornament drawn in a piece (its cut-out in Letters\diacritic or Letters\ornament).</summary>
+public sealed partial class MarkTile : ObservableObject
+{
+    public required LetterSampleInfo Info { get; init; }
+    [ObservableProperty] private BitmapSource? _image;
+    /// <summary>The piece it came from (and the letter of a tashkeel).</summary>
+    public string Caption => Info.Meta is { } m
+        ? (m.Form != "ornament" && m.Letter.Length > 0 ? $"{m.SourceText}  ·  {m.Letter}" : m.SourceText)
+        : Path.GetFileNameWithoutExtension(Info.Png);
+    public string Tip => Info.Meta is { } m ? $"#{m.SourceId} · {m.SourceText}" : "";
+}
+
+/// <summary>
+/// Library ▸ Tashkeel and Library ▸ Ornaments: every shape the user marked as tashkeel (tool 7) or ornament (tool 8), from all
+/// the pieces, newest first; a search by the piece's text; a double click opens its piece with the shape picked.
+/// </summary>
+public sealed partial class MarksViewModel(MainViewModel main, string kind) : ObservableObject
+{
+    public string Kind => kind;
+    public string Sub => Loc.T(kind == "diacritic" ? "Marks.TashkeelSub" : "Marks.OrnamentsSub");
+    public ObservableCollection<MarkTile> Tiles { get; } = [];
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private string _countText = "";
+    [ObservableProperty] private bool _isEmpty;
+    private List<LetterSampleInfo> _all = [];
+    private CancellationTokenSource? _loading;
+
+    public void Refresh()
+    {
+        _all = [];
+        try
+        {
+            var dir = Path.Combine(main.Letters.Folder, kind);
+            if (Directory.Exists(dir))
+                _all = new DirectoryInfo(dir).GetFiles("*.png").OrderByDescending(f => f.LastWriteTimeUtc).Select(f => LetterLibrary.Info(f.FullName)).ToList();
+        }
+        catch { }
+        OnPropertyChanged(nameof(Sub));
+        Fill();
+    }
+
+    partial void OnSearchChanged(string value) => Fill();
+
+    private void Fill()
+    {
+        _loading?.Cancel();
+        _loading = new CancellationTokenSource();
+        var ct = _loading.Token;
+        Tiles.Clear();
+        var q = (Search ?? "").Trim();
+        var list = _all.Where(i => q.Length == 0 || (i.Meta?.SourceText ?? "").Contains(q, StringComparison.Ordinal) || (i.Meta?.Letter ?? "") == q).ToList();
+        CountText = Loc.F("Marks.Count", list.Count.ToString("N0"));
+        IsEmpty = list.Count == 0;
+        foreach (var info in list.Take(800))
+        {
+            var tile = new MarkTile { Info = info };
+            Tiles.Add(tile);
+            _ = Task.Run(() =>
+            {
+                if (ct.IsCancellationRequested) return;
+                var img = Images.Load(info.Png, 200);
+                if (img != null && !ct.IsCancellationRequested) Application.Current?.Dispatcher.BeginInvoke(() => tile.Image = img);
+            }, ct);
+        }
+    }
+
+    /// <summary>The piece of the shape opens in Knowledge Studio, the shape picked.</summary>
+    [RelayCommand]
+    private void Open(MarkTile? t)
+    {
+        if (t?.Info.Meta is not { } m) return;
+        main.OpenAnnotate(m.SourceId);
+        int order = m.Strokes?.FirstOrDefault()?.Order ?? 0;
+        main.Annotate.PickByOrder(order, kind);
+    }
+}
+
 // ====================================================================== Settings
 /// <summary>A colour square of the accent palette (Settings → Appearance).</summary>
 public sealed partial class AccentSwatch : ObservableObject
@@ -403,7 +487,9 @@ public sealed partial class SettingsViewModel : ObservableObject
     [
         ("Ctrl+N", "Menu.New"), ("Ctrl+O", "Menu.Open"), ("Ctrl+S", "Menu.Save"), ("Shift+Ctrl+S", "Menu.SaveAs"), ("Shift+Ctrl+P", "Menu.Place"),
         ("Ctrl+W", "Menu.Close"), ("Alt + ← · →", "Key.History"),
-        ("V", "Key.V"), ("P", "Key.P"), ("B", "Key.B"), ("Shift + ~", "Key.Curvature"), ("C · K", "Key.Cut"),
+        ("Ctrl+E", "Menu.ExportDots"), ("Ctrl+A · Shift+Ctrl+A", "Key.SelectAll"), ("Ctrl+C · Ctrl+X · Ctrl+V", "Key.Clipboard"),
+        ("Shift+Ctrl+V", "Key.PasteInPlace"), ("Ctrl+F · Ctrl+B", "Key.PasteFrontBack"), ("Alt + Drag (Selection)", "Key.AltCopy"),
+        ("← ↑ → ↓ · Shift", "Key.Arrows"), ("Shift · Alt · ↑ ↓ (Shapes)", "Key.ShapeKeys"),
         ("Click / Drag", "Key.Pen"), ("Space", "Key.Space"), ("Enter", "Key.Enter"), ("Backspace", "Key.Back"),
         ("Ctrl+Z · Ctrl+Shift+Z", "Key.Undo"), ("Tab", "Key.Tab"), ("S", "Key.S"), ("1 – 8", "Key.Num"),
         ("Ctrl+Wheel", "Key.Wheel"), ("Shift", "Key.Shift"), ("Alt + Wheel", "Key.AltWheel"), ("Alt + Drag", "Key.AltDrag"),
@@ -425,7 +511,61 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     partial void OnShortcutSearchChanged(string value) => LoadShortcuts();
-    [RelayCommand] private void ToggleShortcuts() { ShortcutsOpen = !ShortcutsOpen; if (ShortcutsOpen) LoadShortcuts(); }
+
+    // ---- the keys of the tools: the user gives each tool its key (like Illustrator's Edit ▸ Keyboard Shortcuts)
+    public ObservableCollection<ToolKeyRow> ToolKeyRows { get; } = [];
+    [ObservableProperty] private string _toolKeyNote = "";
+
+    public void LoadToolKeys()
+    {
+        ToolKeyRows.Clear();
+        foreach (var t in ToolKeys.Tools)
+            ToolKeyRows.Add(new ToolKeyRow { Id = t.Id, Title = Loc.T(t.TitleKey), Keys = ToolKeys.Display(ToolKeys.Get(_main.Settings, t.Id)) });
+    }
+
+    /// <summary>A key pressed for a tool (Backspace / Delete: no key). Returns false for a key the studio keeps for itself.</summary>
+    public bool AssignToolKey(ToolKeyRow row, System.Windows.Input.Key key, System.Windows.Input.ModifierKeys mods)
+    {
+        string gesture;
+        if (key is System.Windows.Input.Key.Back or System.Windows.Input.Key.Delete) gesture = "";
+        else
+        {
+            if (ToolKeys.IsReserved(key)) { ToolKeyNote = Loc.T("Keys.Reserved"); return false; }
+            if (ToolKeys.Gesture(key, mods) is not { } g) return false;
+            gesture = g;
+        }
+        var other = ToolKeys.Assign(_main.Settings, row.Id, gesture);
+        _main.SaveSettings();
+        ToolKeyNote = other != null ? Loc.F("Keys.Moved", ToolKeys.Display(gesture), Loc.T("ToolName." + other)) : "";
+        LoadToolKeys();
+        return true;
+    }
+
+    [RelayCommand]
+    private void ResetToolKeys()
+    {
+        _main.Settings.ToolKeys.Clear();
+        _main.SaveSettings();
+        ToolKeyNote = "";
+        LoadToolKeys();
+    }
+
+    /// <summary>How far the arrow keys move what is picked (picture pixels), like Illustrator's Keyboard Increment.</summary>
+    public string NudgeStepText
+    {
+        get => _main.Settings.NudgeStep.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        set
+        {
+            var t = Views.ShapeOptionsWindow.Digits(value);
+            if (double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 && v <= 500)
+            {
+                _main.Settings.NudgeStep = v;
+                _main.SaveSettings();
+            }
+            OnPropertyChanged();
+        }
+    }
+    [RelayCommand] private void ToggleShortcuts() { ShortcutsOpen = !ShortcutsOpen; if (ShortcutsOpen) { LoadShortcuts(); LoadToolKeys(); } }
 
     /// <summary>The brightness of the program, like Illustrator's: our Dark and Light, and its three grey levels.</summary>
     public ObservableCollection<ThemeChoice> Themes { get; } = [];
@@ -593,3 +733,12 @@ public sealed partial class ThemeChoice : ObservableObject
 }
 
 public sealed record ShortcutRow(string Keys, string Text);
+
+/// <summary>A tool and its key in Settings ▸ Keyboard shortcuts (a click on the key, then the new key).</summary>
+public sealed partial class ToolKeyRow : ObservableObject
+{
+    public required string Id { get; init; }
+    public required string Title { get; init; }
+    public required string Keys { get; init; }
+    [ObservableProperty] private bool _isCapturing;
+}

@@ -132,7 +132,7 @@ public sealed partial class AnnotateViewModel
 
     public TaperHandles? TaperHandlesOf(Segment? s)
     {
-        if (s?.Fit is not { Count: > 0 } fit || s.Brush is not { } b) return null;
+        if (s == null || s.Filled || s.Fit is not { Count: > 0 } fit || s.Brush is not { } b) return null;
         var spine = StrokeGeometry.SampleFit(fit);
         if (spine.Count < 8) return null;
         int side = s.Taper?.Side ?? _editSide ?? TaperShape.AutoSide(spine, Taper.DefaultLength);

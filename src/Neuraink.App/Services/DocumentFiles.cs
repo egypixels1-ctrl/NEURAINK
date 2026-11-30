@@ -77,53 +77,69 @@ public static class DocumentFiles
         }
     }
 
-    public sealed record Picture(byte[] Jpeg, int PixelWidth, int PixelHeight, Rect At);
+    public sealed record Picture(byte[] Jpeg, int PixelWidth, int PixelHeight, Rect At, double Opacity = 1);
+
+    /// <summary>A drawing as it is written: its filled outline and how opaque it shows.</summary>
+    public sealed record Shape(Geometry Outline, double Opacity = 1);
+
+    private static string Gs(double o) => "GS" + ((int)Math.Round(Math.Clamp(o, 0, 1) * 1000)).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Saves a .ai document: a one-page PDF (what Illustrator opens) — the pictures faded under the drawings, each drawing a
-    /// black filled shape — with the NEURAINK data embedded in it (an attached file "neuraink.json", compressed).
+    /// Saves a .ai document: a one-page PDF (what Illustrator opens) — the pictures under the drawings, each drawing a black
+    /// filled shape, each with its own opacity — with the NEURAINK data embedded in it (an attached file "neuraink.json",
+    /// compressed). Without <paramref name="data"/> it is a plain PDF (File ▸ Export).
     /// </summary>
-    public static void SaveAi(string path, IReadOnlyList<Geometry> shapes, IReadOnlyList<Picture> pictures, double pictureOpacity,
-        double width, double height, NeurainkPackage data)
+    public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data)
     {
         var c = new StringBuilder();
         c.Append("1 1 1 rg 0 0 ").Append(F(width * K)).Append(' ').Append(F(height * K)).Append(" re f\n");
+        var states = new SortedSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < pictures.Count; i++)
         {
             var r = pictures[i].At;
-            c.Append("q /GS1 gs ").Append(F(r.Width * K)).Append(" 0 0 ").Append(F(r.Height * K)).Append(' ')
+            var gs = Gs(pictures[i].Opacity);
+            states.Add(gs);
+            c.Append("q /").Append(gs).Append(" gs ").Append(F(r.Width * K)).Append(" 0 0 ").Append(F(r.Height * K)).Append(' ')
              .Append(F(r.X * K)).Append(' ').Append(F((height - r.Y - r.Height) * K)).Append(" cm /Im").Append(i + 1).Append(" Do Q\n");
         }
-        c.Append("0 0 0 rg\n");
         foreach (var shape in shapes)
         {
-            var pg = PathGeometry.CreateFromGeometry(shape);
-            AppendPdfPath(c, shape, height);
+            var pg = PathGeometry.CreateFromGeometry(shape.Outline);
+            bool faded = shape.Opacity < 0.999;
+            if (faded) { var gs = Gs(shape.Opacity); states.Add(gs); c.Append("q /").Append(gs).Append(" gs\n"); }
+            c.Append("0 0 0 rg\n");
+            AppendPdfPath(c, shape.Outline, height);
             c.Append(pg.FillRule == FillRule.EvenOdd ? "f*\n" : "f\n");
+            if (faded) c.Append("Q\n");
         }
         var content = Encoding.ASCII.GetBytes(c.ToString());
 
-        var json = JsonSerializer.SerializeToUtf8Bytes(data, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
-        byte[] packed;
-        using (var ms = new MemoryStream())
+        byte[]? packed = null;
+        if (data != null)
         {
+            var json = JsonSerializer.SerializeToUtf8Bytes(data, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+            using var ms = new MemoryStream();
             using (var z = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true)) z.Write(json, 0, json.Length);
             packed = ms.ToArray();
         }
 
-        // objects: 1 catalog, 2 pages, 3 page, 4 content, 5 file spec, 6 embedded data, 7 graphics state, 8.. pictures
-        var xobjects = string.Join(" ", pictures.Select((_, i) => $"/Im{i + 1} {8 + i} 0 R"));
+        // objects: 1 catalog, 2 pages, 3 page, 4 content, [5 file spec, 6 embedded data], then the pictures
+        int firstPic = packed != null ? 7 : 5;
+        var xobjects = string.Join(" ", pictures.Select((_, i) => $"/Im{i + 1} {firstPic + i} 0 R"));
+        var gstates = string.Join(" ", states.Select(g => $"/{g} << /ca {F(int.Parse(g[2..], CultureInfo.InvariantCulture) / 1000.0)} /CA {F(int.Parse(g[2..], CultureInfo.InvariantCulture) / 1000.0)} >>"));
         var objs = new List<(string Dict, byte[]? Stream)>
         {
-            ("<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(neuraink.json) 5 0 R] >> >> >>", null),
+            (packed != null ? "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(neuraink.json) 5 0 R] >> >> >>" : "<< /Type /Catalog /Pages 2 0 R >>", null),
             ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>", null),
             ($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {F(width * K)} {F(height * K)}] /Contents 4 0 R " +
-             $"/Resources << /ExtGState << /GS1 7 0 R >> /XObject << {xobjects} >> >> >>", null),
+             $"/Resources << /ExtGState << {gstates} >> /XObject << {xobjects} >> >> >>", null),
             ($"<< /Length {content.Length} >>", content),
-            ("<< /Type /Filespec /F (neuraink.json) /UF (neuraink.json) /EF << /F 6 0 R >> /Desc (NEURAINK document data) >>", null),
-            ($"<< /Type /EmbeddedFile /Subtype /application#2Fjson /NEURAINK 1 /Filter /FlateDecode /Length {packed.Length} >>", packed),
-            ($"<< /Type /ExtGState /ca {F(Math.Clamp(pictureOpacity, 0.05, 1))} /CA {F(Math.Clamp(pictureOpacity, 0.05, 1))} >>", null),
         };
+        if (packed != null)
+        {
+            objs.Add(("<< /Type /Filespec /F (neuraink.json) /UF (neuraink.json) /EF << /F 6 0 R >> /Desc (NEURAINK document data) >>", null));
+            objs.Add(($"<< /Type /EmbeddedFile /Subtype /application#2Fjson /NEURAINK 1 /Filter /FlateDecode /Length {packed.Length} >>", packed));
+        }
         foreach (var p in pictures)
             objs.Add(($"<< /Type /XObject /Subtype /Image /Width {p.PixelWidth} /Height {p.PixelHeight} /ColorSpace /DeviceRGB " +
                       $"/BitsPerComponent 8 /Filter /DCTDecode /Length {p.Jpeg.Length} >>", p.Jpeg));
@@ -193,14 +209,15 @@ public static class DocumentFiles
     }
 
     /// <summary>The drawings as an SVG (black filled shapes on the page's size).</summary>
-    public static void SaveSvg(string path, IEnumerable<Geometry> shapes, double width, double height)
+    public static void SaveSvg(string path, IEnumerable<Shape> shapes, double width, double height)
     {
         var sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\">\n");
         sb.Append("<!-- NEURAINK -->\n");
-        foreach (var shape in shapes)
+        foreach (var item in shapes)
         {
+            var shape = item.Outline;
             var pg = PathGeometry.CreateFromGeometry(shape);
             var d = new StringBuilder();
             foreach (var (op, pts) in Commands(shape))
@@ -208,22 +225,32 @@ public static class DocumentFiles
                 d.Append(op);
                 foreach (var p in pts) d.Append(F(p.X)).Append(',').Append(F(p.Y)).Append(' ');
             }
-            sb.Append($"<path fill=\"#000\" fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
+            var fade = item.Opacity < 0.999 ? $" fill-opacity=\"{F(Math.Clamp(item.Opacity, 0, 1))}\"" : "";
+            sb.Append($"<path fill=\"#000\"{fade} fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
         }
         sb.Append("</svg>\n");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
     }
 
     /// <summary>The drawings as a PNG, black on a transparent page, at a scale (×1, ×2, ×4).</summary>
-    public static void SavePng(string path, IEnumerable<Geometry> shapes, double width, double height, double scale, bool transparent = true)
+    public static void SavePng(string path, IEnumerable<Shape> shapes, double width, double height, double scale, bool transparent = true, Rect? crop = null)
     {
-        int w = Math.Max(1, (int)Math.Round(width * scale)), h = Math.Max(1, (int)Math.Round(height * scale));
+        var box = crop ?? new Rect(0, 0, width, height);
+        int w = Math.Max(1, (int)Math.Round(box.Width * scale)), h = Math.Max(1, (int)Math.Round(box.Height * scale));
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
             if (!transparent) dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
             dc.PushTransform(new ScaleTransform(scale, scale));
-            foreach (var g in shapes) dc.DrawGeometry(Brushes.Black, null, g);
+            dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
+            foreach (var g in shapes)
+            {
+                bool faded = g.Opacity < 0.999;
+                if (faded) dc.PushOpacity(Math.Clamp(g.Opacity, 0, 1));
+                dc.DrawGeometry(Brushes.Black, null, g.Outline);
+                if (faded) dc.Pop();
+            }
+            dc.Pop();
             dc.Pop();
         }
         var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);

@@ -26,6 +26,9 @@ public sealed class LibraryItem
         string.IsNullOrEmpty(relative) ? "" : Path.IsPathRooted(relative) ? relative
             : Path.Combine(Folder, relative.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar));
     public int Words => Text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+    /// <summary>A piece written on an artboard and saved into the library: its .ai document (relative to the style folder).</summary>
+    public string Ai { get; init; } = "";
+    public bool IsAi => Ai.Length > 0;
 }
 
 /// <summary>Reads the library folder (report.csv + clean_png / svg / thumbs).</summary>
@@ -79,6 +82,7 @@ public sealed class Library
             {
                 Id = id, Text = Get(r, "text").Trim(), File = Get(r, "file"), Status = status, Tier = Get(r, "tier"),
                 Png = png.Replace('\\', '/'), Svg = Get(r, "svg").Replace('\\', '/'), Thumb = Get(r, "thumb").Replace('\\', '/'),
+                Ai = Get(r, "ai").Replace('\\', '/'),
             });
         }
         return list;
@@ -110,6 +114,41 @@ public static class LibraryEditor
     {
         var safe = string.Join("_", (text ?? "").Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
         return safe.Length > 0 ? $"{id:00000}_{safe}" : $"{id:00000}";
+    }
+
+    /// <summary>"text" when it is free, else "text (2)", "text (3)" … the first free one.</summary>
+    public static string FreeName(string text, Func<string, bool> taken)
+    {
+        if (!taken(text)) return text;
+        for (int n = 2; n < 100000; n++)
+        {
+            var name = $"{text} ({n})";
+            if (!taken(name)) return name;
+        }
+        return $"{text} ({Guid.NewGuid():N})";
+    }
+
+    /// <summary>Changes the cells of a piece's row (by column name; a missing column is added). False when there is no such row.</summary>
+    public static bool UpdateRow(string folder, int id, IReadOnlyDictionary<string, string> values)
+    {
+        var rows = ReadRows(folder);
+        if (rows.Count == 0) return false;
+        var head = rows[0].Select(h => h.Trim().TrimStart('\uFEFF')).ToList();
+        int idCol = head.IndexOf("id");
+        if (idCol < 0) return false;
+        int at = rows.FindIndex(1, r => idCol < r.Length && int.TryParse(r[idCol], out var v) && v == id);
+        if (at < 0) return false;
+        foreach (var k in values.Keys.Where(k => !head.Contains(k)).ToList())
+        {
+            head.Add(k);
+            for (int i = 1; i < rows.Count; i++) rows[i] = [.. rows[i], .. Enumerable.Repeat("", head.Count - rows[i].Length)];
+        }
+        rows[0] = [.. head];
+        string[] row = rows[at].Length < head.Count ? [.. rows[at], .. Enumerable.Repeat("", head.Count - rows[at].Length)] : rows[at];
+        foreach (var (k, v) in values) row[head.IndexOf(k)] = v;
+        rows[at] = row;
+        Write(folder, rows);
+        return true;
     }
 
     public static List<string[]> ReadRows(string folder)

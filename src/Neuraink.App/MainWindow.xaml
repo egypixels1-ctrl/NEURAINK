@@ -13,6 +13,7 @@
         <DataTemplate DataType="{x:Type vm:LibraryViewModel}"><views:LibraryView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AnnotateViewModel}"><views:AnnotateView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LettersViewModel}"><views:LettersView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:MarksViewModel}"><views:MarksView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
     </Window.Resources>
 
@@ -80,11 +81,13 @@
                         <MenuItem Header="{DynamicResource Menu.SaveAs}" InputGestureText="Shift+Ctrl+S" Command="{Binding FileSaveAsCommand}" />
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Place}" InputGestureText="Shift+Ctrl+P" Command="{Binding FilePlaceCommand}" />
-                        <MenuItem Header="{DynamicResource Menu.Export}">
-                            <MenuItem Header="PNG…" Command="{Binding FileExportCommand}" CommandParameter="png" />
-                            <MenuItem Header="SVG…" Command="{Binding FileExportCommand}" CommandParameter="svg" />
-                            <MenuItem Header="PDF…" Command="{Binding FileExportCommand}" CommandParameter="pdf" />
+                        <MenuItem Header="{DynamicResource Menu.ExportDots}" InputGestureText="Ctrl+E" Command="{Binding FileExportCommand}" />
+                        <MenuItem Header="{DynamicResource Menu.PngSize}">
+                            <MenuItem Header="×1" IsCheckable="False" IsChecked="{Binding PngScale1, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="1" />
+                            <MenuItem Header="×2" IsCheckable="False" IsChecked="{Binding PngScale2, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="2" />
+                            <MenuItem Header="×4" IsCheckable="False" IsChecked="{Binding PngScale4, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="4" />
                         </MenuItem>
+                        <MenuItem Header="{DynamicResource Menu.ChangeStyle}" Command="{Binding FileChangeStyleCommand}" />
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Close}" InputGestureText="Ctrl+W" Command="{Binding FileCloseCommand}" />
                         <MenuItem Header="{DynamicResource Menu.Exit}" Click="OnClose" />
@@ -132,7 +135,17 @@
         </Border>
 
         <!-- page -->
-        <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" Margin="24,16,28,20" Focusable="False" />
+        <!-- Knowledge Studio keeps its margins; the other pages stand further from the edge (no side menu any more) -->
+        <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" Focusable="False">
+            <ContentControl.Style>
+                <Style TargetType="ContentControl">
+                    <Setter Property="Margin" Value="40,18,32,20" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsStudio}" Value="True"><Setter Property="Margin" Value="24,16,28,20" /></DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </ContentControl.Style>
+        </ContentControl>
         <!-- a long job (adding a folder of pieces …) -->
         <Border Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,26" Padding="16,9" CornerRadius="10"
                 Background="#F21C1C1E" BorderBrush="{DynamicResource BrandBrush}" BorderThickness="1"

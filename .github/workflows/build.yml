@@ -81,6 +81,10 @@ jobs:
           Run 'English' 'Dark'  'compact'        '03g-compact'
           Run 'Arabic'  'Dark'  'compact'        '03h-compact-ar'
           Run 'English' 'Dark'  'library-add'    '02b-library-add'
+          Run 'English' 'Dark'  'shapes'         '03s-shapes'
+          Run 'Arabic'  'Dark'  'letters-rows'   '03t-letters-rows-ar'
+          Run 'English' 'Dark'  'library-ai'     '02d-library-ai'
+          Run 'Arabic'  'Dark'  'ornaments'      '05c-ornaments-ar'
           Get-ChildItem -Recurse -Filter *.svg (Join-Path $db 'Library') | ForEach-Object { Copy-Item $_.FullName (Join-Path $PWD "shots\$($_.BaseName -replace '[^0-9A-Za-z_-]','_').svg") }
           Get-Content (Join-Path $db 'Library\diwani\report.csv') | Write-Host
           Run 'Arabic'  'Dark'  'annotate-save'  '04-annotate-saved-ar'

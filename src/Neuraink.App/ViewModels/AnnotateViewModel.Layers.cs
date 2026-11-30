@@ -84,6 +84,18 @@ public sealed partial class AnnotateViewModel
             .Select(x => x.s);
     }
 
+    /// <summary>The colour of a drawing's layer (its path and points show in it when picked, like Illustrator).</summary>
+    public Color LayerColorOf(Segment s) => LayerColor(s.Layer);
+    /// <summary>The colour of the layer new drawings go to.</summary>
+    public Color CurrentLayerColor => LayerColor(CurrentLayerId);
+
+    private Color LayerColor(int id)
+    {
+        var hex = Ann.Layers.FirstOrDefault(l => l.Id == id)?.Color ?? LayerInfo.Colors[0];
+        try { return (Color)ColorConverter.ConvertFromString(hex); }
+        catch { return Color.FromRgb(0x4F, 0x7F, 0xFF); }
+    }
+
     private static Brush BrushOf(string hex)
     {
         try { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
@@ -102,6 +114,7 @@ public sealed partial class AnnotateViewModel
             "exclude" => Loc.T("Layers.Exclude"),
             _ => Loc.T("Layers.Region"),
         };
+        if (s.Shape != null) kind = Loc.T("ToolName." + s.Shape);
         return s.Letter is { Length: > 0 } l ? $"<{kind}> {l}" : $"<{kind}>";
     }
 

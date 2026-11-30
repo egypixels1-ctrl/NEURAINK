@@ -440,3 +440,98 @@ public class AlphabeticalTests
         Assert.All(names.Take(5), n => Assert.Equal('ا', Arabic.SortKey(n)[0]));
     }
 }
+
+public class ShapeTests
+{
+    private static void Closed(List<double[]> fit)
+    {
+        Assert.True(fit.Count >= 3);
+        for (int i = 0; i < fit.Count; i++)
+        {
+            var next = fit[(i + 1) % fit.Count];
+            Assert.Equal(fit[i][6], next[0], 6);   // each curve ends where the next begins …
+            Assert.Equal(fit[i][7], next[1], 6);   // … and the last where the first begins
+        }
+    }
+
+    [Fact]
+    public void ShapesAreClosedPathsOfTheirSize()
+    {
+        var rect = ShapeBuilder.Rect(10, 20, 100, 50);
+        Closed(rect);
+        Assert.Equal(4, rect.Count);
+        Assert.Equal(110, rect.Max(c => c[0]), 6);
+        var rounded = ShapeBuilder.RoundedRect(0, 0, 100, 60, 1000);   // corners at most half the shorter side
+        Closed(rounded);
+        Assert.Equal(8, rounded.Count);
+        var ellipse = ShapeBuilder.EllipseIn(0, 0, 200, 100);
+        Closed(ellipse);
+        Assert.Equal(200, ellipse.Max(c => c[0]), 6);
+        Assert.Equal(100, ellipse.Max(c => c[7]), 6);
+        var poly = ShapeBuilder.RegularPolygon(0, 0, 50, 6);
+        Closed(poly);
+        Assert.Equal(6, poly.Count);
+        Assert.Equal(-50, poly[0][1], 6);   // the first point straight up, like Illustrator
+        var star = ShapeBuilder.StarShape(0, 0, 50, 20, 5);
+        Closed(star);
+        Assert.Equal(10, star.Count);
+        Assert.Equal(20, Math.Sqrt(star[1][0] * star[1][0] + star[1][1] * star[1][1]), 6);
+        Assert.Equal(3, ShapeBuilder.RegularPolygon(0, 0, 10, 1).Count);   // at least a triangle
+    }
+
+    [Fact]
+    public void ShapeAndOpacityAreSavedAndOldDrawingsHaveNone()
+    {
+        var s = new Segment { Kind = "stroke", Shape = ShapeBuilder.Star, Opacity = 0.5 };
+        var back = System.Text.Json.JsonSerializer.Deserialize<Segment>(System.Text.Json.JsonSerializer.Serialize(s))!;
+        Assert.True(back.Filled);
+        Assert.Equal(0.5, back.Opacity);
+        var old = System.Text.Json.JsonSerializer.Deserialize<Segment>("{\"kind\":\"stroke\"}")!;
+        Assert.False(old.Filled);
+        Assert.Null(old.Opacity);
+    }
+}
+
+public class LibraryAiTests
+{
+    [Fact]
+    public void ATakenNameGetsTheNextNumber()
+    {
+        var taken = new HashSet<string> { "محمد", "محمد (2)" };
+        Assert.Equal("محمد (3)", LibraryEditor.FreeName("محمد", taken.Contains));
+        Assert.Equal("سلمى", LibraryEditor.FreeName("سلمى", taken.Contains));
+    }
+
+    [Fact]
+    public void AiRowsAreReadAndUpdated()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "neuraink-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            LibraryEditor.AddRow(dir, new Dictionary<string, string> { ["id"] = "1", ["text"] = "محمد", ["status"] = "clean", ["clean_png"] = "clean_png/1.png" });
+            LibraryEditor.AddRow(dir, new Dictionary<string, string> { ["id"] = "900001", ["text"] = "محمد", ["status"] = "clean", ["clean_png"] = "clean_png/محمد (2).png", ["ai"] = "ai/محمد (2).ai" });
+            var lib = new Library(dir);
+            Assert.Equal(2, lib.Items.Count);
+            Assert.True(lib.Get(900001)!.IsAi);
+            Assert.False(lib.Get(1)!.IsAi);
+            Assert.Equal(2, lib.Get(1)!.Freq);   // "محمد (2)" counts with the other «محمد»
+            Assert.True(LibraryEditor.UpdateRow(dir, 900001, new Dictionary<string, string> { ["text"] = "محمد علي", ["note"] = "x" }));
+            Assert.Equal("محمد علي", new Library(dir).Get(900001)!.Text);
+            Assert.False(LibraryEditor.UpdateRow(dir, 5, new Dictionary<string, string> { ["text"] = "?" }));
+            Assert.Equal(2, LibraryEditor.NextId(dir));   // artboard ids never push the library's ids
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void ArtboardKeepsItsStyleAndPicturesTheirOpacity()
+    {
+        var a = new Artboard { Id = 900001, Style = "diwani", LibraryName = "محمد (2)", Pictures = [new RefPicture { File = "x.png", Opacity = 0.4 }] };
+        var back = System.Text.Json.JsonSerializer.Deserialize<Artboard>(System.Text.Json.JsonSerializer.Serialize(a))!;
+        Assert.Equal("diwani", back.Style);
+        Assert.Equal("محمد (2)", back.LibraryName);
+        Assert.Equal(0.4, back.Pictures[0].Opacity);
+        Assert.Equal(0.4, back.Pictures[0].Copy().Opacity);
+    }
+}

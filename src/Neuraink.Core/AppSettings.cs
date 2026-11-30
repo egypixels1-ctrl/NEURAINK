@@ -63,6 +63,20 @@ public sealed class AppSettings
     /// <summary>File ▸ Open Recent: the documents (.ai) saved or opened last, newest first.</summary>
     public List<string> RecentFiles { get; set; } = [];
     public int ActiveTab { get; set; }
+    /// <summary>Knowledge Studio's side panel: the Letters and Tools lists open or folded.</summary>
+    public bool LettersOpen { get; set; } = true;
+    public bool ToolsOpen { get; set; } = true;
+    /// <summary>How far an arrow key moves what is picked (picture pixels; Shift: ten times), like Illustrator's Keyboard Increment.</summary>
+    public double NudgeStep { get; set; } = 5;
+    /// <summary>File ▸ Export (Ctrl+E): the format picked last (png | svg | pdf) and the size of a PNG (1, 2 or 4).</summary>
+    public string ExportFormat { get; set; } = "png";
+    public double ExportPngScale { get; set; } = 1;
+    /// <summary>The Shape tool shown in the tool bar (rectangle | rounded | ellipse | polygon | star).</summary>
+    public string ShapeTool { get; set; } = "rectangle";
+    /// <summary>The keys of the tools, changed by the user in Settings (tool → key, e.g. "star" → "Shift+S"); missing = the default.</summary>
+    public Dictionary<string, string> ToolKeys { get; set; } = [];
+    /// <summary>The style folder picked last for a piece written on an artboard (the style window starts on it).</summary>
+    public string LastBoardStyle { get; set; } = "";
 
     /// <summary>Settings of older versions: the folder that held the library becomes the database folder.</summary>
     public void FillDefaults()
@@ -80,6 +94,10 @@ public sealed class AppSettings
         StreamLine = Math.Clamp(StreamLine, 0, 100);
         if (SidePanelWidth < 260 || SidePanelWidth > 900) SidePanelWidth = 340;
         OpenTabs = OpenTabs.Distinct().Take(30).ToList();
+        if (NudgeStep <= 0 || NudgeStep > 500) NudgeStep = 5;
+        if (ExportPngScale is not (1 or 2 or 4)) ExportPngScale = 1;
+        if (ExportFormat is not ("png" or "svg" or "pdf")) ExportFormat = "png";
+        ToolKeys ??= [];
     }
 }
 

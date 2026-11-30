@@ -59,12 +59,14 @@ public partial class AnnotateView : UserControl
             _vm.BrushReverted += OnBrushReverted; _vm.BrushFollowed += OnBrushFollowed;
             _vm.EditBrushDialog = BrushOptionsWindow.Show;
             _vm.NewArtboardDialog = NewArtboardWindow.Ask;
+            _vm.PickStyleDialog = StylePickerWindow.Ask;
             _vm.AskSaveDialog = AskSave;
             _vm.SavingView += OnSavingView;
             _vm.PropertyChanged += OnVmChanged;
             _vm.PicturesChanged += UpdateReference;
             _vm.AskName = (title, value) => TextPromptWindow.Ask(title, "", value);
             _vm.LocateRow += OnLocateRow;
+            UpdateShapeIcon();
             UpdateReference();
             Draw();
         }
@@ -81,6 +83,9 @@ public partial class AnnotateView : UserControl
                 break;
             case nameof(AnnotateViewModel.RefOpacity) or nameof(AnnotateViewModel.IsArtboard):
                 UpdateReference();
+                break;
+            case nameof(AnnotateViewModel.ShapeTool):
+                UpdateShapeIcon();
                 break;
         }
     }
@@ -218,7 +223,7 @@ public partial class AnnotateView : UserControl
         {
             if (pic.Image == null || pic.Data.Hidden || _vm.IsLayerHidden(pic.Data.Layer)) continue;
             var r = pic.Rect;
-            var im = new Image { Source = pic.Image, Stretch = Stretch.Fill, Width = r.Width, Height = r.Height, Opacity = _vm.RefOpacity };
+            var im = new Image { Source = pic.Image, Stretch = Stretch.Fill, Width = r.Width, Height = r.Height, Opacity = _vm.PictureOpacityOf(pic) };
             RenderOptions.SetBitmapScalingMode(im, BitmapScalingMode.HighQuality);
             Canvas.SetLeft(im, r.X); Canvas.SetTop(im, r.Y);
             RefLayer.Children.Add(im);
@@ -364,8 +369,19 @@ public partial class AnnotateView : UserControl
     private void OnOverlayDown(object sender, MouseButtonEventArgs e)
     {
         Focus();
+        FinishNudge();
         if (_vm == null || _space) return;
         var p = e.GetPosition(Overlay);
+        if (_vm.IsShapeMode)
+        {
+            // a Shape tool: dragged from here (a click without a drag asks the exact sizes)
+            p = _vm.Snap(p, 6 / _zoom);
+            _shapeFrom = p; _shapeTo = p; _shapeLast = p; _shapeKind = _vm.ShapeTool; _shapeOuter = null;
+            Overlay.CaptureMouse();
+            e.Handled = true;
+            DrawLive();
+            return;
+        }
         if (_vm.IsDrawPen || _vm.IsCurvatureMode) p = _vm.Snap(p, 6 / _zoom);   // pen anchors and Curvature points snap to the guides
         if (_vm.Tool is "entry" or "exit") { _vm.Click(p, 10 / _zoom); return; }
         if (_vm.IsSelectMode) { SelectDown(p, e); return; }
@@ -421,6 +437,20 @@ public partial class AnnotateView : UserControl
         if (_vm == null) return;
         var p = e.GetPosition(Overlay);
         _mouse = p;
+        if (_shapeFrom is { } sf0)
+        {
+            if (e.LeftButton != MouseButtonState.Pressed) { _shapeFrom = null; DrawLive(); return; }
+            if (_space) { var d = p - _shapeLast; _shapeFrom = sf0 + d; _shapeTo = (_shapeTo ?? sf0) + d; }   // Space: the shape moves
+            else _shapeTo = _vm.Snap(p, 6 / _zoom);
+            _shapeLast = p;
+            // Ctrl on a star: its points stay, the dips between them follow the mouse
+            if (_shapeKind == ShapeBuilder.Star && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+                _shapeOuter ??= Math.Max(1, ((_shapeTo ?? p) - sf0).Length);
+            else _shapeOuter = null;
+            DrawLive();
+            return;
+        }
+        if (_vm.IsShapeMode) { DrawLive(); return; }
         if (_vm.IsSelectMode) { SelectMove(p, e); return; }
         if (_vm.IsKnifeMode || _vm.IsScissorsMode)
         {
@@ -432,7 +462,7 @@ public partial class AnnotateView : UserControl
         {
             if (_taperDrag != null && e.LeftButton == MouseButtonState.Pressed) { _vm.MoveTaper(_taperDrag, p); return; }
             if (_curvDrag >= 0 && e.LeftButton == MouseButtonState.Pressed) _vm.MoveCurvPoint(_curvDrag, _vm.Snap(p, 6 / _zoom));
-            else DrawLive();
+            else { UpdateCurvCursor(p); DrawLive(); }
             return;
         }
         if (_edit is { } ed && e.LeftButton == MouseButtonState.Pressed)
@@ -489,6 +519,24 @@ public partial class AnnotateView : UserControl
 
     private void OnOverlayUp(object sender, MouseButtonEventArgs e)
     {
+        if (_shapeFrom is { } sf && _vm != null)
+        {
+            var to = _shapeTo ?? sf;
+            var kind = _shapeKind;
+            var outer = _shapeOuter;
+            _shapeFrom = null;
+            if (Overlay.IsMouseCaptured) Overlay.ReleaseMouseCapture();
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0, alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+            if ((to - sf).Length * _zoom < 3)
+            {
+                // a click: the window of exact sizes, the shape made at the point
+                if (ShapeOptionsWindow.Ask(kind, _vm) is { } r) _vm.AddShape(kind, _vm.ShapeAt(kind, sf, r.W, r.H));
+            }
+            else _vm.AddShape(kind, _vm.ShapeFit(kind, sf, to, shift, alt, outer));
+            DrawLive();
+            Focus();
+            return;
+        }
         if (_stroking)
         {
             _stroking = false;
@@ -524,6 +572,13 @@ public partial class AnnotateView : UserControl
         Focus();
         if (_vm == null || _stroking) return;
         e.Handled = true;
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0 && _vm.IsSelectMode)
+        {
+            // Alt + right-button drag: copies of the picked drawings move with the mouse (the originals stay)
+            _rightDrag = true;
+            SelectDown(e.GetPosition(Overlay), e);
+            return;
+        }
         // on a drawing: its letter (to check what the cut gave, or change it); on nothing: the next letter
         var targets = _vm.TargetsAt(e.GetPosition(Overlay), 4 / _zoom);
         if (targets.Count > 0) { ShowLetterMenu(targets); return; }
@@ -531,6 +586,16 @@ public partial class AnnotateView : UserControl
     }
 
     private List<Point>? _knife;
+    private bool _rightDrag;
+
+    private void OnOverlayRightUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_rightDrag) return;
+        _rightDrag = false;
+        SelectUp(e.GetPosition(Overlay));
+        if (Overlay.IsMouseCaptured) Overlay.ReleaseMouseCapture();
+        e.Handled = true;
+    }
 
     /// <summary>
     /// The letters menu: the letters of the text as tiles (like the Letters panel), the one the drawing belongs to ticked;
@@ -569,7 +634,7 @@ public partial class AnnotateView : UserControl
             {
                 int idx = c.Chip.Index;
                 bool tick = first.Chip == idx && first.Kind == mode;
-                var col = c.Color;
+                var col = c.UiColor;
                 var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                 stack.Children.Add(new TextBlock { Text = c.Letter, FontSize = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, FlowDirection = FlowDirection.RightToLeft });
                 stack.Children.Add(new TextBlock { Text = c.FormText, FontSize = 10, Foreground = Brushes.White, Opacity = 0.75, HorizontalAlignment = HorizontalAlignment.Center });
@@ -674,14 +739,14 @@ public partial class AnnotateView : UserControl
             {
                 // a reference picture (under the drawings): taken and moved like a drawing
                 if (!_vm.PictureSelection.Contains(pic) || shift) _vm.SelectPicture(pic, shift);
-                _tMode = "move"; _tBox = _vm.SelectionBounds(); _vm.BeginTransform();
+                _tMode = "move"; _tBox = _vm.SelectionBounds(); BeginMove();
             }
             else if (hit == null) { if (!shift) _vm.ClearSelection(); _tMode = "marquee"; }
             else
             {
                 bool was = _vm.Selection.Contains(hit);
                 if (!was || shift) _vm.SelectAt(p, 4 / _zoom, shift);
-                if (_vm.Selection.Contains(hit)) { _tMode = "move"; _tBox = _vm.SelectionBounds(); _vm.BeginTransform(); }
+                if (_vm.Selection.Contains(hit)) { _tMode = "move"; _tBox = _vm.SelectionBounds(); BeginMove(); }
                 else _tMode = null;
             }
         }
@@ -689,11 +754,26 @@ public partial class AnnotateView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>A move begins; with Alt the copies are made when the mouse starts moving (a click alone copies nothing).</summary>
+    private void BeginMove()
+    {
+        _altCopy = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+        if (!_altCopy) _vm?.BeginTransform();
+    }
+
+    private bool _altCopy;
+
     private void SelectMove(Point p, MouseEventArgs e)
     {
         if (_vm == null) return;
-        if (e.LeftButton != MouseButtonState.Pressed || _tMode == null) { UpdateSelectCursor(p); DrawLive(); return; }
+        bool held = e.LeftButton == MouseButtonState.Pressed || (_rightDrag && e.RightButton == MouseButtonState.Pressed);
+        if (!held || _tMode == null) { UpdateSelectCursor(p); DrawLive(); return; }
         if (!_tMoved && (p - _tFrom).Length * _zoom < 2) return;
+        if (!_tMoved && _altCopy && _tMode == "move")
+        {
+            _altCopy = false;
+            if (_vm.DuplicateSelection()) { _vm.BeginTransform(checkpoint: false); _tBox = _vm.SelectionBounds(); }
+        }
         _tMoved = true;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0, alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         var m = Matrix.Identity;
@@ -756,6 +836,7 @@ public partial class AnnotateView : UserControl
             _vm.SelectIn(new Rect(_tFrom, p), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
         else if (_tMode is "move" or "scale" or "rotate") _vm.EndTransform();
         _tMode = null;
+        _altCopy = false;
         DrawLive();
     }
 
@@ -769,6 +850,9 @@ public partial class AnnotateView : UserControl
             { Kind: "scale", X: 0.5 } => Cursors.SizeNS,
             { Kind: "scale", Y: 0.5 } => Cursors.SizeWE,
             { Kind: "scale" } k => (k.X == k.Y) ? Cursors.SizeNWSE : Cursors.SizeNESW,
+            // Alt over what is picked: the double arrow (a drag copies)
+            _ when (Keyboard.Modifiers & ModifierKeys.Alt) != 0 && _vm != null && (_vm.HitAny(p, 4 / _zoom) is { } h && _vm.Selection.Contains(h)
+                   || _vm.HitPicture(p) is { } hp && _vm.PictureSelection.Contains(hp)) => CursorFactory.CopyArrow,
             _ => Cursors.Arrow,
         };
         _rotateCursor = part is { Kind: "rotate" };
@@ -973,9 +1057,19 @@ public partial class AnnotateView : UserControl
     private Point _panFrom;
     private double _panH, _panV;
 
+    /// <summary>The pointer of the tool in use (the pen and the brush draw their own).</summary>
+    private Cursor ModeCursor() =>
+        _vm == null ? Cursors.Arrow
+        : _vm.AdjustReference && _vm.IsArtboard ? Cursors.SizeAll
+        : _vm.IsSelectMode ? Cursors.Arrow
+        : _vm.IsCurvatureMode ? CursorFactory.Curvature
+        : _vm.IsShapeMode ? Cursors.Cross
+        : _vm.IsScissorsMode || _vm.IsKnifeMode ? Cursors.Cross
+        : _vm.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
+
     private void SetHand(bool on)
     {
-        Overlay.Cursor = on ? Cursors.Hand : _vm?.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
+        Overlay.Cursor = on ? Cursors.Hand : ModeCursor();
         Scroller.Cursor = on ? Cursors.Hand : null;
     }
 
@@ -1016,7 +1110,22 @@ public partial class AnnotateView : UserControl
     {
         if (_vm == null || !IsVisible || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox) return;
         if (Keyboard.FocusedElement is DependencyObject fe && Window.GetWindow(fe) is { } fw && fw != _keysFrom) return;   // a dialog
-        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+        bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        bool arrow = key is Key.Left or Key.Right or Key.Up or Key.Down;
+        // a shape being dragged: ↑ ↓ more or fewer sides / points (larger / smaller corners), ← → square / round corners
+        if (_shapeFrom != null)
+        {
+            if (arrow)
+            {
+                _vm.ShapeKey(_shapeKind, key is Key.Up or Key.Right ? 1 : -1, key is Key.Left or Key.Right);
+                DrawLive();
+                e.Handled = true;
+                return;
+            }
+            Dispatcher.BeginInvoke(DrawLive, System.Windows.Threading.DispatcherPriority.Input);   // Shift / Alt change it at once
+        }
+        if (!arrow) FinishNudge();
         // Ctrl+; guides shown / hidden · Ctrl+Alt+; locked (with Alt the key comes as a "system" key)
         if (ctrl && (e.Key == Key.Oem1 || e.Key == Key.System && e.SystemKey == Key.Oem1))
         {
@@ -1024,25 +1133,38 @@ public partial class AnnotateView : UserControl
             e.Handled = true;
             return;
         }
+        // the keys of the tools (V, P, B, Shift+~, C, K, M, L … — Settings ▸ Keyboard shortcuts)
+        if (!ctrl && Settings is { } st && ToolKeys.Gesture(key, Keyboard.Modifiers) is { } g && ToolKeys.ToolFor(st, g) is { } tool)
+        {
+            UseTool(tool);
+            e.Handled = true;
+            return;
+        }
         switch (e.Key)
         {
             case Key.R when ctrl: _vm.ShowRulers = !_vm.ShowRulers; Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded); break;
             case Key.F2 when _vm.IsBrushTool: _vm.RenameBrushCommand.Execute(null); break;
-            case Key.System when e.SystemKey is Key.LeftAlt or Key.RightAlt: break;   // Alt alone: no menu focus
+            case Key.System when e.SystemKey is Key.LeftAlt or Key.RightAlt:   // Alt alone: no menu focus (the double arrow shows)
+                if (_vm.IsSelectMode && _mouse is { } am) UpdateSelectCursor(am);
+                break;
             case Key.Space:
                 if (!_space) { _space = true; SetHand(true); }
                 break;
+            // like Illustrator: Select All, Copy, Cut, Paste (in the middle, in place, in front, behind)
+            case Key.A when ctrl && shift: _vm.ClearSelection(); break;
+            case Key.A when ctrl: _vm.SelectAll(); break;
+            case Key.C when ctrl: _vm.CopySelection(); break;
+            case Key.X when ctrl: _vm.CutSelection(); break;
+            case Key.V when ctrl && shift: _vm.Paste("inplace", null); break;
+            case Key.V when ctrl: _vm.Paste("center", ViewCenter()); break;
+            case Key.F when ctrl: _vm.Paste("front", null); break;
+            case Key.B when ctrl: _vm.Paste("back", null); break;
             case Key.X: _xDown = true; break;
-            case Key.V when !ctrl: _vm.UseSelect(); break;
-            case Key.C when !ctrl: _vm.UseScissors(); break;
-            case Key.K when !ctrl: _vm.UseKnife(); break;
-            case Key.P when !ctrl: _vm.UsePenCommand.Execute(null); break;
-            case Key.B when !ctrl: _vm.UseBrushCommand.Execute(null); break;
-            case Key.Oem3 when (Keyboard.Modifiers & ModifierKeys.Shift) != 0: _vm.UseCurvature(); break;
             case Key.Left or Key.Right or Key.Up or Key.Down when _vm.IsSelectMode && _vm.HasSelection:
             {
-                double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
-                _vm.Nudge(e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0, e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0);
+                // the step of Settings (Shift: ten times); a run of presses is drawn smoothly and undone at once
+                double step = _vm.NudgeStep * (shift ? 10 : 1);
+                QueueNudge(new Vector(e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0, e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0));
                 break;
             }
             case Key.Enter when _vm.CurvDraft.Count > 0: _vm.FinishCurvDraft(); break;
@@ -1085,8 +1207,60 @@ public partial class AnnotateView : UserControl
         e.Handled = true;
     }
 
+    /// <summary>A tool started by its key.</summary>
+    private void UseTool(string id)
+    {
+        if (_vm == null) return;
+        switch (id)
+        {
+            case "select": _vm.UseSelect(); break;
+            case "pen": _vm.UsePenCommand.Execute(null); break;
+            case "brush": _vm.UseBrushCommand.Execute(null); break;
+            case "curvature": _vm.UseCurvature(); break;
+            case "scissors": _vm.UseScissors(); break;
+            case "knife": _vm.UseKnife(); break;
+            default: _vm.UseShape(id); break;
+        }
+    }
+
+    /// <summary>The middle of the view, in picture pixels (where Ctrl+V pastes).</summary>
+    private Point ViewCenter() => Scroller.TranslatePoint(new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2), Overlay);
+
+    // ---- the arrow keys: the presses of a run are added up and drawn once a frame; the run ends a moment after the last press
+    private Vector _pendingNudge;
+    private bool _nudgeQueued;
+    private System.Windows.Threading.DispatcherTimer? _nudgeTimer;
+
+    private void QueueNudge(Vector v)
+    {
+        _pendingNudge += v;
+        if (!_nudgeQueued)
+        {
+            _nudgeQueued = true;
+            Dispatcher.BeginInvoke(() =>
+            {
+                _nudgeQueued = false;
+                var d = _pendingNudge;
+                _pendingNudge = new Vector();
+                if (d.LengthSquared > 0) _vm?.NudgeBy(d.X, d.Y);
+            }, System.Windows.Threading.DispatcherPriority.Render);
+        }
+        _nudgeTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(650), System.Windows.Threading.DispatcherPriority.Background, (_, _) => FinishNudge(), Dispatcher);
+        _nudgeTimer.Stop();
+        _nudgeTimer.Start();
+    }
+
+    private void FinishNudge()
+    {
+        _nudgeTimer?.Stop();
+        if (_pendingNudge.LengthSquared > 0 && _vm != null) { var d = _pendingNudge; _pendingNudge = new Vector(); _vm.NudgeBy(d.X, d.Y); }
+        _vm?.EndNudge();
+    }
+
     private void OnKeyUp(object sender, KeyEventArgs e)
     {
+        if (_shapeFrom != null) Dispatcher.BeginInvoke(DrawLive, System.Windows.Threading.DispatcherPriority.Input);
+        if ((e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftAlt or Key.RightAlt && _vm?.IsSelectMode == true && _mouse is { } am) UpdateSelectCursor(am);
         if (e.Key == Key.X) { _xDown = false; e.Handled = true; return; }
         if (e.Key != Key.Space) return;
         _space = false;
@@ -1111,12 +1285,7 @@ public partial class AnnotateView : UserControl
         Overlay.Width = Live.Width = img.PixelWidth;
         Overlay.Height = Live.Height = img.PixelHeight;
         double px = 1 / _zoom;   // one screen pixel in picture units
-        if (!_space && !_panning)
-            Overlay.Cursor = _vm.AdjustReference && _vm.IsArtboard ? Cursors.SizeAll
-                : _vm.IsSelectMode ? Cursors.Arrow
-                : _vm.IsCurvatureMode ? Cursors.Pen
-                : _vm.IsScissorsMode || _vm.IsKnifeMode ? Cursors.Cross
-                : _vm.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
+        if (!_space && !_panning) Overlay.Cursor = ModeCursor();
 
         _vm.SyncLayerSelection();
         foreach (var s in _vm.DrawOrder().Where(x => !_vm.IsHidden(x)))
@@ -1133,6 +1302,7 @@ public partial class AnnotateView : UserControl
                 IsHitTestVisible = false,
             };
             if (s.Kind == "dots") poly.StrokeDashArray = new DoubleCollection { 4, 3 };
+            if (s.Opacity is { } so) poly.Opacity = Math.Clamp(so, 0, 1);
             Overlay.Children.Add(poly);
             if (s.Kind == "letter")
             {
@@ -1148,45 +1318,47 @@ public partial class AnnotateView : UserControl
             Overlay.Children.Add(new Shapes.Path
             {
                 Data = StrokeGeometry.ForSegment(s),
-                Fill = new SolidColorBrush(Color.FromArgb((byte)(255 * Math.Clamp(s.Brush!.Opacity, 0.05, 1)), c.R, c.G, c.B)),
+                Fill = new SolidColorBrush(Color.FromArgb((byte)(255 * Math.Clamp(s.Brush!.Opacity, 0.05, 1) * Math.Clamp(s.Opacity ?? 1, 0, 1)), c.R, c.G, c.B)),
                 IsHitTestVisible = false,
             });
         }
         var accent = ThemeService.AccentColor;
         var ab = new SolidColorBrush(accent);
-        // the stroke picked for editing (Ctrl + click, or the Curvature tool): its outline and points
+        // the stroke picked for editing (Ctrl + click, or the Curvature tool): its path and points in the colour of its layer,
+        // like Illustrator (the ink keeps its own colour, so the path shows on it); the point in hand filled
         if (_vm.SelectedStroke is { } sel)
         {
-            Overlay.Children.Add(new Shapes.Path { Data = StrokeGeometry.ForSegment(sel), Stroke = ab, StrokeThickness = 1.5 * px, IsHitTestVisible = false });
+            var layerC = _vm.LayerColorOf(sel);
+            var lb = new SolidColorBrush(layerC);
             if (sel.Fit is { Count: > 0 } fit)
             {
-                Overlay.Children.Add(new Shapes.Path { Data = Spine(fit), Stroke = ab, StrokeThickness = 1 * px, IsHitTestVisible = false });
+                Overlay.Children.Add(new Shapes.Path { Data = Spine(fit, sel.Filled), Stroke = lb, StrokeThickness = 1 * px, IsHitTestVisible = false });
                 bool curv = _vm.IsCurvatureMode;
-                for (int k = 0; k <= fit.Count; k++)
+                int last = sel.Filled ? fit.Count - 1 : fit.Count;   // a closed shape: its last point is its first
+                for (int k = 0; k <= last; k++)
                 {
                     var a = AnnotateViewModel.AnchorOf(fit, k);
+                    bool inHand = curv && k == _vm.CurvPoint;
+                    var fill = inHand ? layerC : Colors.White;
+                    var edge = inHand ? Colors.White : layerC;
                     if (!curv)
                     {
                         if (k < fit.Count) Handle(a, new Point(fit[k][2], fit[k][3]));
                         if (k > 0) Handle(a, new Point(fit[k - 1][4], fit[k - 1][5]));
-                        Square(a.X, a.Y, 3.5 * px, Colors.White, accent, px);
+                        Square(a.X, a.Y, 3 * px, Colors.White, layerC, px);
                     }
-                    else
-                    {
-                        // Curvature: smooth points round, corners square; the point in hand filled
-                        var fill = k == _vm.CurvPoint ? accent : Colors.White;
-                        if (AnnotateViewModel.IsCorner(fit, k)) Square(a.X, a.Y, 3.5 * px, fill, accent, px);
-                        else Dot(a.X, a.Y, 3.8 * px, fill, px * 0.75, accent);
-                    }
+                    else if (AnnotateViewModel.IsCorner(fit, k)) Square(a.X, a.Y, (inHand ? 3.6 : 3) * px, fill, edge, px);
+                    else Dot(a.X, a.Y, (inHand ? 4.2 : 3.6) * px, fill, px * 0.7, edge);
                 }
                 if (curv) TaperHandles(sel, px);
                 void Handle(Point a, Point h)
                 {
                     if ((h - a).Length < 0.5 * px) return;
-                    Overlay.Children.Add(new Shapes.Line { X1 = a.X, Y1 = a.Y, X2 = h.X, Y2 = h.Y, Stroke = ab, StrokeThickness = 1 * px, IsHitTestVisible = false });
-                    Dot(h.X, h.Y, 3 * px, accent, px, accent);
+                    Overlay.Children.Add(new Shapes.Line { X1 = a.X, Y1 = a.Y, X2 = h.X, Y2 = h.Y, Stroke = lb, StrokeThickness = 1 * px, IsHitTestVisible = false });
+                    Dot(h.X, h.Y, 2.6 * px, layerC, px * 0.6, layerC);
                 }
             }
+            else Overlay.Children.Add(new Shapes.Path { Data = StrokeGeometry.ForSegment(sel), Stroke = lb, StrokeThickness = 1 * px, IsHitTestVisible = false });
         }
         // guides (cyan, like Illustrator), longer than the picture
         if (_vm.ShowGuides)
@@ -1240,6 +1412,7 @@ public partial class AnnotateView : UserControl
                         if (!(hx == 0.5 && hy == 0.5)) Square(b.X + b.Width * hx, b.Y + b.Height * hy, 3.5 * px, Colors.White, accent, px);
             }
         }
+        _vm.UpdateOpacityField();
     }
 
     /// <summary>
@@ -1274,10 +1447,10 @@ public partial class AnnotateView : UserControl
         Overlay.Children.Add(diamond);
     }
 
-    private static PathGeometry Spine(List<double[]> fit)
+    private static PathGeometry Spine(List<double[]> fit, bool closed = false)
     {
         var g = new PathGeometry();
-        var fig = new PathFigure { StartPoint = new Point(fit[0][0], fit[0][1]) };
+        var fig = new PathFigure { StartPoint = new Point(fit[0][0], fit[0][1]), IsClosed = closed, IsFilled = false };
         foreach (var c0 in fit) fig.Segments.Add(new BezierSegment(new Point(c0[2], c0[3]), new Point(c0[4], c0[5]), new Point(c0[6], c0[7]), true));
         g.Figures.Add(fig);
         return g;
@@ -1330,6 +1503,7 @@ public partial class AnnotateView : UserControl
             if (_mouse is { } mm && !_vm.IsOnFirstCurvPoint(mm, 8 * px)) pts.Add((mm, false));
             var fit = AnnotateViewModel.CurvFit(pts);
             var c = _vm.BrushColor;
+            var lc = _vm.CurrentLayerColor;
             if (fit.Count > 0)
             {
                 target.Add(new Shapes.Path
@@ -1337,13 +1511,28 @@ public partial class AnnotateView : UserControl
                     Data = StrokeGeometry.Build(StrokeGeometry.SampleFit(fit), _vm.Tip),
                     Fill = new SolidColorBrush(Color.FromArgb(150, c.R, c.G, c.B)), IsHitTestVisible = false,
                 });
-                target.Add(new Shapes.Path { Data = Spine(fit), Stroke = new SolidColorBrush(Accent), StrokeThickness = 1 * px, IsHitTestVisible = false });
+                target.Add(new Shapes.Path { Data = Spine(fit), Stroke = new SolidColorBrush(lc), StrokeThickness = 1 * px, IsHitTestVisible = false });
             }
             for (int i = 0; i < _vm.CurvDraft.Count; i++)
             {
                 var (pt, corner) = _vm.CurvDraft[i];
-                if (corner) Square(pt.X, pt.Y, 3.5 * px, Colors.White, Accent, px, target);
-                else Dot(pt.X, pt.Y, 3.8 * px, i == 0 ? Accent : Colors.White, px * 0.75, Accent, target);
+                if (corner) Square(pt.X, pt.Y, 3 * px, Colors.White, lc, px, target);
+                else Dot(pt.X, pt.Y, 3.6 * px, i == 0 ? lc : Colors.White, px * 0.7, i == 0 ? Colors.White : lc, target);
+            }
+        }
+
+        // a shape being dragged (Shape tools): filled like what it will be, its path in the layer's colour
+        if (_shapeFrom is { } sf && _shapeTo is { } st)
+        {
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0, alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
+            var fit = _vm.ShapeFit(_shapeKind, sf, st, shift, alt, _shapeOuter);
+            if (fit.Count > 1)
+            {
+                var g = StrokeGeometry.ClosedShape(fit);
+                bool region = _vm.IsPenTool && _vm.Tool is "letter" or "dots" or "exclude";
+                var c = region ? (_vm.Tool == "exclude" ? AnnotateViewModel.ExcludeColor : AnnotateViewModel.ChipColor(_vm.Active)) : _vm.BrushColor;
+                target.Add(new Shapes.Path { Data = g, Fill = new SolidColorBrush(Color.FromArgb(region ? (byte)60 : (byte)150, c.R, c.G, c.B)), IsHitTestVisible = false });
+                target.Add(new Shapes.Path { Data = g, Stroke = new SolidColorBrush(_vm.CurrentLayerColor), StrokeThickness = 1 * px, IsHitTestVisible = false });
             }
         }
 
@@ -1531,5 +1720,256 @@ public partial class AnnotateView : UserControl
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not ArtboardRow r) return;
         if (e.ClickCount == 2) { _vm.RenameArtboardCommand.Execute(r); e.Handled = true; return; }
         _vm.OpenArtboardCommand.Execute(r);
+    }
+
+    // ------------------------------------------------------------------ Shape tools (Rectangle, Rounded Rectangle, Ellipse, Polygon, Star)
+    private Point? _shapeFrom, _shapeTo;
+    private Point _shapeLast;
+    private string _shapeKind = ShapeBuilder.Rectangle;
+    private double? _shapeOuter;
+    private System.Windows.Threading.DispatcherTimer? _shapeHold;
+    private bool _shapeFlyoutShown;
+
+    /// <summary>The outline of a Shape tool (its icon in the tool bar and in its list).</summary>
+    private static Geometry ShapeGlyph(string kind) => kind switch
+    {
+        ShapeBuilder.Rounded => new RectangleGeometry(new Rect(1, 3, 16, 12), 4, 4),
+        ShapeBuilder.Ellipse => new EllipseGeometry(new Point(9, 9), 8, 7),
+        ShapeBuilder.Polygon => Geometry.Parse("M9,1 L16,5 L16,13 L9,17 L2,13 L2,5 Z"),
+        ShapeBuilder.Star => Geometry.Parse("M9,1 L11.2,6.6 L17,6.9 L12.5,10.6 L14,16.4 L9,13.2 L4,16.4 L5.5,10.6 L1,6.9 L6.8,6.6 Z"),
+        _ => new RectangleGeometry(new Rect(1, 3, 16, 12)),
+    };
+
+    private void UpdateShapeIcon()
+    {
+        if (_vm == null) return;
+        ShapeIcon.Data = ShapeGlyph(_vm.ShapeTool);
+        var key = Settings != null ? ToolKeys.Get(Settings, _vm.ShapeTool) : "";
+        var name = Loc.T("ToolName." + _vm.ShapeTool);
+        ShapeButton.ToolTip = (key.Length > 0 ? $"{name} ({ToolKeys.Display(key)})" : name) + " — " + Loc.T("Tool.ShapeHold");
+    }
+
+    /// <summary>A press on the Shape button: a click picks the tool shown; held, the list of the Shape tools opens (like Illustrator).</summary>
+    private void OnShapeDown(object sender, MouseButtonEventArgs e)
+    {
+        _shapeFlyoutShown = false;
+        _shapeHold?.Stop();
+        _shapeHold = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+        _shapeHold.Tick += (_, _) =>
+        {
+            _shapeHold?.Stop();
+            _shapeFlyoutShown = true;
+            if (Mouse.Captured is IInputElement c) c.ReleaseMouseCapture();
+            ShowShapeFlyout();
+        };
+        _shapeHold.Start();
+    }
+
+    private void OnShapeUp(object sender, MouseButtonEventArgs e)
+    {
+        _shapeHold?.Stop();
+        if (!_shapeFlyoutShown) _vm?.UseShape(null);
+    }
+
+    private void OnShapeRight(object sender, MouseButtonEventArgs e)
+    {
+        _shapeHold?.Stop();
+        ShowShapeFlyout();
+        e.Handled = true;
+    }
+
+    /// <summary>The Shape tools in a list beside the tool bar: icon, name, key.</summary>
+    private void ShowShapeFlyout()
+    {
+        if (_vm == null) return;
+        var popup = new System.Windows.Controls.Primitives.Popup
+        {
+            PlacementTarget = ShapeButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Right, HorizontalOffset = 6,
+            StaysOpen = false, AllowsTransparency = true, PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade,
+        };
+        var list = new StackPanel { Margin = new Thickness(4) };
+        foreach (var kind in ShapeBuilder.All)
+        {
+            var row = new DockPanel { MinWidth = 230, Background = Brushes.Transparent };
+            var key = Settings is { } st ? ToolKeys.Get(st, kind) : "";
+            var keyText = new TextBlock { Text = key.Length > 0 ? $"({ToolKeys.Display(key)})" : "", Foreground = Brushes.White, Opacity = 0.6, FontSize = 12, Margin = new Thickness(16, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(keyText, Dock.Right);
+            row.Children.Add(keyText);
+            var mark = new TextBlock { Text = kind == _vm.ShapeTool ? "■" : "", Width = 14, FontSize = 7, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+            row.Children.Add(mark);
+            row.Children.Add(new System.Windows.Shapes.Path { Data = ShapeGlyph(kind), Stroke = Brushes.White, StrokeThickness = 1.4, Width = 16, Height = 16, Stretch = Stretch.Uniform, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = Loc.T("ToolName." + kind), Foreground = Brushes.White, FontSize = 13, VerticalAlignment = VerticalAlignment.Center });
+            var b = new Button { Content = row, Padding = new Thickness(8, 6, 8, 6), HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent, BorderThickness = new Thickness(0), Focusable = false, Cursor = Cursors.Hand };
+            var k = kind;
+            b.Click += (_, _) => { popup.IsOpen = false; _vm.UseShape(k); Focus(); };
+            list.Children.Add(b);
+        }
+        popup.Child = new Border
+        {
+            Child = list, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(Color.FromArgb(250, 38, 38, 42)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), BorderThickness = new Thickness(1), FlowDirection = FlowDirection.LeftToRight,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.5 },
+        };
+        popup.IsOpen = true;
+    }
+
+    // ------------------------------------------------------------------ Curvature tool: the pointer says what a click does
+    private void UpdateCurvCursor(Point p)
+    {
+        if (_vm == null || _space || _panning) return;
+        string? part = null;
+        if (_vm.CurvDraft.Count > 0) part = _vm.IsOnFirstCurvPoint(p, 8 / _zoom) ? "close" : null;
+        else if (_vm.SelectedStroke is { } sel)
+        {
+            if (_vm.HitTaper(p, 7 / _zoom) != null) part = "anchor";
+            else part = _vm.CurvHover(p, 7 / _zoom, Math.Max(6 / _zoom, sel.Filled ? 0 : (sel.Brush?.Size ?? 0) / 2));
+        }
+        Overlay.Cursor = part switch
+        {
+            "anchor" => Cursors.SizeAll,
+            "path" => CursorFactory.CurvaturePlus,
+            "close" => CursorFactory.CurvatureClose,
+            _ => CursorFactory.Curvature,
+        };
+    }
+
+    // ------------------------------------------------------------------ the wheel over a list of the panel: at its top or end the panel scrolls on
+    private void OnListWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (sender is not DependencyObject d || FindChild<ScrollViewer>(d) is not { } sv) return;
+        bool atTop = sv.VerticalOffset <= 0.5, atEnd = sv.VerticalOffset >= sv.ScrollableHeight - 0.5;
+        if (sv.ScrollableHeight > 0.5 && !(e.Delta > 0 && atTop) && !(e.Delta < 0 && atEnd)) return;   // the list scrolls itself
+        PanelScroll.ScrollToVerticalOffset(PanelScroll.VerticalOffset - e.Delta);
+        e.Handled = true;
+    }
+
+    private static T? FindChild<T>(DependencyObject root) where T : DependencyObject
+    {
+        var queue = new Queue<DependencyObject>();
+        queue.Enqueue(root);
+        while (queue.Count > 0)
+        {
+            var d = queue.Dequeue();
+            if (d is T t && d != root) return t;
+            int n = VisualTreeHelper.GetChildrenCount(d);
+            for (int i = 0; i < n; i++) queue.Enqueue(VisualTreeHelper.GetChild(d, i));
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ Brushes: drag one with the right button to put it elsewhere
+    private Point? _brushDownAt;
+    private BrushItem? _brushDownItem;
+    private bool _brushDragged;
+
+    private void OnBrushRightDown(object sender, MouseButtonEventArgs e)
+    {
+        _brushDragged = false;
+        if ((sender as FrameworkElement)?.DataContext is not BrushItem b) return;
+        _brushDownAt = e.GetPosition(BrushListBox);
+        _brushDownItem = b;
+    }
+
+    private void OnBrushRightMove(object sender, MouseEventArgs e)
+    {
+        if (_brushDownAt is not { } d || _brushDownItem is not { } b) return;
+        if (e.RightButton != MouseButtonState.Pressed) { _brushDownAt = null; return; }
+        if ((e.GetPosition(BrushListBox) - d).Length < 5) return;
+        _brushDownAt = null;
+        _brushDragged = true;   // the brush's menu does not open after the drag
+        try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(BrushItem), b), DragDropEffects.Move); } catch { }
+        ClearBrushMarks();
+    }
+
+    private void OnBrushMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (!_brushDragged) return;
+        _brushDragged = false;
+        e.Handled = true;
+    }
+
+    /// <summary>The brush under the mouse and whether the dragged one lands below it.</summary>
+    private (BrushItem Item, bool After)? BrushTarget(DragEventArgs e)
+    {
+        var d = e.OriginalSource as DependencyObject;
+        while (d != null && d is not ListBoxItem) d = VisualTreeHelper.GetParent(d);
+        if (d is not ListBoxItem li || li.DataContext is not BrushItem b) return null;
+        return (b, e.GetPosition(li).Y > li.ActualHeight / 2);
+    }
+
+    private void OnBrushDragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(BrushItem)) is not BrushItem from) return;
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+        var t = BrushTarget(e);
+        var over = t?.Item;
+        bool after = t?.After ?? false;
+        if (_vm != null)
+            foreach (var x in _vm.BrushList)
+            {
+                bool on = over == x && x != from;
+                x.DropAbove = on && !after;
+                x.DropBelow = on && after;
+            }
+        // near the top or the end the list scrolls by itself
+        if (FindChild<ScrollViewer>(BrushListBox) is { } sv)
+        {
+            double y = e.GetPosition(BrushListBox).Y;
+            if (y < 18) sv.LineUp(); else if (y > BrushListBox.ActualHeight - 18) sv.LineDown();
+        }
+    }
+
+    private void OnBrushDrop(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetData(typeof(BrushItem)) is BrushItem from && BrushTarget(e) is { } t) _vm?.MoveBrush(from, t.Item, t.After);
+        ClearBrushMarks();
+        e.Handled = true;
+    }
+
+    private void OnBrushDragLeave(object sender, DragEventArgs e)
+    {
+        var p = e.GetPosition(BrushListBox);
+        if (p.X < 0 || p.Y < 0 || p.X > BrushListBox.ActualWidth || p.Y > BrushListBox.ActualHeight) ClearBrushMarks();
+    }
+
+    private void ClearBrushMarks()
+    {
+        if (_vm == null) return;
+        foreach (var x in _vm.BrushList) { x.DropAbove = false; x.DropBelow = false; }
+    }
+
+    // ------------------------------------------------------------------ Opacity (the bar by the page's name)
+    private void OnOpacityKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { CommitOpacity(); Focus(); e.Handled = true; }
+        else if (e.Key == Key.Escape) { OpacityBox.Text = _vm?.OpacityText ?? ""; Focus(); e.Handled = true; }
+    }
+
+    private void OnOpacityFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(() => OpacityBox.SelectAll(), System.Windows.Threading.DispatcherPriority.Input);
+
+    private void OnOpacityLost(object sender, KeyboardFocusChangedEventArgs e) => CommitOpacity();
+
+    /// <summary>The value typed (50, 50 %, ٥٠) is given to what is picked.</summary>
+    private void CommitOpacity()
+    {
+        if (_vm == null) return;
+        var t = ShapeOptionsWindow.Digits(OpacityBox.Text);
+        if (t.Length > 0 && double.TryParse(t, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v))
+        {
+            v = Math.Clamp(v, 0, 100);
+            if (_vm.OpacityText != $"{v:0}%") _vm.SetOpacity(v);
+        }
+        OpacityBox.Text = _vm.OpacityText;
+    }
+
+    private void OnOpacityDragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e) => _vm?.BeginOpacity();
+    private void OnOpacityDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) => _vm?.EndOpacity();
+
+    private void OnOpacityPopupClosed(object sender, EventArgs e)
+    {
+        OpacityArrow.IsChecked = false;
+        _vm?.EndOpacity();
     }
 }

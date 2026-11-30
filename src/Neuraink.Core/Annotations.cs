@@ -88,6 +88,13 @@ public sealed class Segment
     [JsonPropertyName("locked")] public bool Locked { get; set; }
     /// <summary>Brush strokes: the tarteesh (pointed end) of the stroke; null when it ends with the plain nib.</summary>
     [JsonPropertyName("taper")] public Taper? Taper { get; set; }
+    /// <summary>How opaque the drawing shows (the Opacity of the studio's bar, like Illustrator's); null = fully. Display and
+    /// exported files only: the letters the model learns from are always solid.</summary>
+    [JsonPropertyName("opacity")] public double? Opacity { get; set; }
+    /// <summary>A closed shape drawn with a Shape tool (rectangle, rounded, ellipse, polygon, star): its curves (<see cref="Fit"/>)
+    /// close on themselves and the inside is filled, instead of the nib running along them. Null for a brush stroke.</summary>
+    [JsonPropertyName("shape")] public string? Shape { get; set; }
+    [JsonIgnore] public bool Filled => Shape != null;
     [JsonPropertyName("entry")] public double[]? Entry { get; set; }
     [JsonPropertyName("exit")] public double[]? Exit { get; set; }
     [JsonPropertyName("entrySkipped")] public bool EntrySkipped { get; set; }

@@ -47,7 +47,37 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <TextBlock Text="{DynamicResource Nav.Annotate}" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <TextBlock DockPanel.Dock="Left" Text="{DynamicResource Nav.Annotate}" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <!-- the bar of the picked object, like Illustrator's Control bar: Opacity first -->
+            <Border DockPanel.Dock="Left" Margin="24,0,0,0" VerticalAlignment="Center" CornerRadius="8" Padding="10,4,4,4"
+                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                    IsEnabled="{Binding OpacityEnabled}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <StackPanel Orientation="Horizontal" FlowDirection="LeftToRight">
+                    <TextBlock Text="{DynamicResource Ctl.Opacity}" FontSize="12.5" VerticalAlignment="Center" Margin="0,0,8,0" TextDecorations="Underline" ToolTip="{DynamicResource Ctl.OpacityTip}" />
+                    <TextBox x:Name="OpacityBox" Width="58" FontSize="12.5" Padding="6,3" MinHeight="0" VerticalContentAlignment="Center"
+                             Text="{Binding OpacityText, Mode=OneWay}" KeyDown="OnOpacityKey" LostKeyboardFocus="OnOpacityLost" GotKeyboardFocus="OnOpacityFocus" />
+                    <ToggleButton x:Name="OpacityArrow" Width="26" Height="26" Padding="0" Margin="4,0,0,0" Focusable="False" MinWidth="0" MinHeight="0"
+                                  ToolTip="{DynamicResource Ctl.OpacityTip}" Background="Transparent" BorderThickness="0">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="10" />
+                    </ToggleButton>
+                    <Popup IsOpen="{Binding IsChecked, ElementName=OpacityArrow}" PlacementTarget="{Binding ElementName=OpacityBox}" Placement="Bottom"
+                           StaysOpen="False" AllowsTransparency="True" Closed="OnOpacityPopupClosed">
+                        <Border Margin="0,6,0,0" CornerRadius="8" Padding="12,10" Background="#F2202024" BorderBrush="#44FFFFFF" BorderThickness="1">
+                            <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4" /></Border.Effect>
+                            <Slider x:Name="OpacitySlider" Width="170" Minimum="0" Maximum="100" Value="{Binding OpacityValue}" IsMoveToPointEnabled="True" Focusable="False"
+                                    Thumb.DragStarted="OnOpacityDragStarted" Thumb.DragCompleted="OnOpacityDragCompleted" />
+                        </Border>
+                    </Popup>
+                </StackPanel>
+            </Border>
+            <Border />
         </DockPanel>
 
         <Grid x:Name="Body">
@@ -91,6 +121,26 @@
                         <Path Data="{StaticResource PenNibGeometry}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="18" Height="18" Stretch="Uniform" RenderTransformOrigin="0.5,0.5">
                             <Path.RenderTransform><RotateTransform Angle="-45" /></Path.RenderTransform>
                         </Path>
+                    </Button>
+                    <!-- Shape tools (like Illustrator): the last one picked shows; a long press (or the right button) opens the others -->
+                    <Button x:Name="ShapeButton" ToolTip="{DynamicResource Tool.ShapeSwitch}" PreviewMouseLeftButtonDown="OnShapeDown" PreviewMouseLeftButtonUp="OnShapeUp"
+                            PreviewMouseRightButtonDown="OnShapeRight">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsShapeMode}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Grid Width="26" Height="24">
+                            <Path x:Name="ShapeIcon" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <!-- the small triangle: more tools under it -->
+                            <Path Data="M5,0 L5,5 L0,5 Z" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Opacity="0.8" />
+                        </Grid>
                     </Button>
                     <Button Command="{Binding UseBrushCommand}" ToolTip="{DynamicResource Tool.BrushSwitch}">
                         <Button.Style>
@@ -224,7 +274,7 @@
                                     <Canvas x:Name="RefLayer" IsHitTestVisible="False" ClipToBounds="True">
                                     </Canvas>
                                     <Canvas x:Name="Overlay" Background="Transparent" Cursor="Pen" MouseLeftButtonDown="OnOverlayDown" MouseMove="OnOverlayMove" MouseLeftButtonUp="OnOverlayUp" MouseLeave="OnOverlayLeave"
-                                            MouseRightButtonDown="OnOverlayRight" />
+                                            MouseRightButtonDown="OnOverlayRight" MouseRightButtonUp="OnOverlayRightUp" />
                                     <!-- what follows the mouse (the stroke being drawn, the nib, the rubber band): drawn alone, so nothing lags -->
                                     <Canvas x:Name="Live" IsHitTestVisible="False" />
                                 </Grid>
@@ -283,10 +333,6 @@
                                     <Button Click="OnZoomIn" Padding="9,6" Margin="0,0,4,0" ToolTip="Ctrl +"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Foreground="White" /></Button>
                                     <Button Click="OnZoomOut" Padding="9,6" Margin="0,0,4,0" ToolTip="Ctrl −"><TextBlock Style="{StaticResource Icon}" Text="&#xE738;" FontSize="12" Foreground="White" /></Button>
                                     <Button Click="OnZoomFit" Padding="9,6" Margin="0,0,10,0" ToolTip="Ctrl 0"><TextBlock Style="{StaticResource Icon}" Text="&#xE9A6;" FontSize="12" Foreground="White" /></Button>
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE706;" FontSize="12" Margin="0,0,8,0" Foreground="White" ToolTip="{DynamicResource Pic.Opacity}" />
-                                    <Slider Width="120" Minimum="5" Maximum="100" Value="{Binding PictureOpacity}" VerticalAlignment="Center" IsMoveToPointEnabled="True" Focusable="False"
-                                            ToolTip="{DynamicResource Pic.Opacity}" />
-                                    <TextBlock Text="{Binding PictureOpacity, StringFormat={}{0:0}%}" FontSize="11" Width="36" Margin="6,0,8,0" VerticalAlignment="Center" Foreground="White" />
                                     <Button Command="{Binding ToggleOriginalCommand}" Padding="9,6" ToolTip="{DynamicResource Ann.Original}">
                                         <TextBlock Style="{StaticResource Icon}" Text="&#xEB9F;" FontSize="12" Foreground="White" />
                                     </Button>
@@ -352,7 +398,8 @@
 
             <!-- ============ side panel ============ -->
             <ScrollViewer x:Name="PanelScroll" Grid.Column="4" VerticalScrollBarVisibility="Auto">
-                <StackPanel>
+                <!-- the cards end before the scroll bar (it no longer lies over them) -->
+                <StackPanel Margin="0,0,14,0">
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
@@ -395,50 +442,82 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
+                    <!-- Letters: one row per word (a letter alone is a row of its own), small tiles; folds with the arrow -->
+                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="{DynamicResource Ann.Letters}" Style="{StaticResource SectionTitle}" />
-                            <ItemsControl ItemsSource="{Binding Chips}" FlowDirection="RightToLeft">
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleLettersCommand}" ToolTip="{DynamicResource Panel.FoldList}">
+                                    <TextBlock FontSize="10">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                <Setter Property="Text" Value="&#xE76C;" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding LettersOpen}" Value="True"><Setter Property="Text" Value="&#xE70D;" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                                <TextBlock Text="{DynamicResource Ann.Letters}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding ChipWords}" Margin="0,10,0,0" Visibility="{Binding LettersOpen, Converter={StaticResource BoolToVis}}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Command="{Binding DataContext.SelectChipCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                                Template="{StaticResource BareButton}" Cursor="Hand" Margin="{Binding Gap}">
-                                            <Grid Margin="0,0,7,7">
-                                                <Border x:Name="Box" Width="54" CornerRadius="9" Padding="4,4,4,3" BorderThickness="1,1,1,3"
-                                                        Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{Binding ColorBrush}">
-                                                    <StackPanel>
-                                                        <TextBlock Text="{Binding Letter}" FontSize="22" HorizontalAlignment="Center" />
-                                                        <TextBlock Text="{Binding FormText}" FontSize="10" Style="{StaticResource Muted}" HorizontalAlignment="Center" />
-                                                    </StackPanel>
-                                                </Border>
-                                                <Border x:Name="Ok" Width="17" Height="17" CornerRadius="9" Background="{StaticResource GoodBrush}"
-                                                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6,-6,0,0" Visibility="Collapsed">
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="9" Foreground="White" HorizontalAlignment="Center" />
-                                                </Border>
-                                            </Grid>
-                                        </Button>
-                                        <DataTemplate.Triggers>
-                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                <Setter TargetName="Box" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
-                                                <Setter TargetName="Box" Property="BorderThickness" Value="2,2,2,3" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsDone}" Value="True">
-                                                <Setter TargetName="Ok" Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </DataTemplate.Triggers>
+                                        <ItemsControl ItemsSource="{Binding Chips}" FlowDirection="RightToLeft" Margin="0,0,0,6">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Command="{Binding DataContext.SelectChipCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                            Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,4,2" ToolTip="{Binding Tip}">
+                                                        <Grid Width="34" Height="34">
+                                                            <Border x:Name="Box" CornerRadius="7" BorderThickness="1.2" Margin="1"
+                                                                    Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{Binding UiBrush}">
+                                                                <TextBlock Text="{Binding Letter}" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                                                            </Border>
+                                                            <!-- done: a small green dot in the corner -->
+                                                            <Ellipse x:Name="Ok" Width="7" Height="7" Fill="{StaticResource GoodBrush}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                                                     Margin="-1,-1,0,0" Visibility="Collapsed" Stroke="{DynamicResource SolidBackgroundFillColorBaseBrush}" StrokeThickness="1" />
+                                                        </Grid>
+                                                    </Button>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                            <Setter TargetName="Box" Property="Background" Value="{Binding SoftBrush}" />
+                                                            <Setter TargetName="Box" Property="BorderThickness" Value="2" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                                            <Setter TargetName="Ok" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
+                    <!-- Tools: folds with the arrow -->
+                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="{DynamicResource Ann.Tools}" Style="{StaticResource SectionTitle}" />
-                            <ItemsControl ItemsSource="{Binding Tools}">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleToolsCommand}" ToolTip="{DynamicResource Panel.FoldList}">
+                                    <TextBlock FontSize="10">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                <Setter Property="Text" Value="&#xE76C;" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ToolsOpen}" Value="True"><Setter Property="Text" Value="&#xE70D;" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                                <TextBlock Text="{DynamicResource Ann.Tools}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Tools}" Margin="0,10,0,0" Visibility="{Binding ToolsOpen, Converter={StaticResource BoolToVis}}">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
@@ -453,7 +532,7 @@
                                                         <TextBlock Text="{Binding Shortcut}" FontSize="10.5" Style="{StaticResource Muted}" />
                                                     </Border>
                                                     <Border Width="11" Height="11" CornerRadius="3" Background="{Binding Brush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Title}" />
                                                 </DockPanel>
                                             </Border>
                                         </Button>
@@ -481,18 +560,28 @@
                             </DockPanel>
                             <ListBox x:Name="BrushListBox" ItemsSource="{Binding BrushList}" MaxHeight="230" FlowDirection="LeftToRight" HorizontalContentAlignment="Stretch"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="1"
-                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Focusable="False">
+                                     BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Focusable="False" AllowDrop="True"
+                                     PreviewMouseWheel="OnListWheel" DragOver="OnBrushDragOver" Drop="OnBrushDrop" DragLeave="OnBrushDragLeave">
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                         <Setter Property="Padding" Value="6,3" />
-                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="Margin" Value="0,0,12,0" />
                                         <Setter Property="MinHeight" Value="0" />
                                         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=OneWay}" />
                                         <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnBrushClick" />
+                                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnBrushRightDown" />
+                                        <EventSetter Event="PreviewMouseMove" Handler="OnBrushRightMove" />
+                                        <EventSetter Event="ContextMenuOpening" Handler="OnBrushMenuOpening" />
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
+                                        <Grid>
+                                        <!-- where a dragged brush will land -->
+                                        <Border Height="2" VerticalAlignment="Top" Margin="0,-4,0,0" Background="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                Visibility="{Binding DropAbove, Converter={StaticResource BoolToVis}}" />
+                                        <Border Height="2" VerticalAlignment="Bottom" Margin="0,0,0,-4" Background="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                Visibility="{Binding DropBelow, Converter={StaticResource BoolToVis}}" />
                                         <DockPanel ToolTip="{Binding Details}">
                                             <DockPanel.ContextMenu>
                                                 <ContextMenu>
@@ -522,6 +611,7 @@
                                                          KeyDown="OnRenameKey" LostFocus="OnRenameLost" IsVisibleChanged="OnRenameShown" />
                                             </Grid>
                                         </DockPanel>
+                                        </Grid>
                                     </DataTemplate>
                                 </ListBox.ItemTemplate>
                             </ListBox>
@@ -551,31 +641,6 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,8">
-                                <Button DockPanel.Dock="Right" Command="{Binding ClearAllCommand}" Content="{DynamicResource Ann.Clear}" Padding="8,3" FontSize="12" />
-                                <TextBlock Text="{DynamicResource Ann.Segs}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
-                            </DockPanel>
-                            <ItemsControl ItemsSource="{Binding Segments}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border CornerRadius="7" Padding="8,4" Margin="0,0,0,4" Background="{DynamicResource SubtleFillColorSecondaryBrush}">
-                                            <DockPanel>
-                                                <Button DockPanel.Dock="Right" Padding="4,2" Background="Transparent" BorderThickness="0"
-                                                        Command="{Binding DataContext.DeleteSegmentCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}">
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="10" />
-                                                </Button>
-                                                <Border Width="10" Height="10" CornerRadius="3" Background="{Binding Brush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                                                <TextBlock Text="{Binding Label}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                                            </DockPanel>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
                     <!-- ============ Layers | Artboards (like Illustrator); the shortcuts are in Settings ============ -->
                     <Border Style="{StaticResource Card}" Padding="0">
                         <DockPanel>
@@ -601,13 +666,13 @@
                                 <TextBlock Text="{Binding ArtboardRows.Count, StringFormat='{}{0}'}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
                             </DockPanel>
                             <Grid>
-                                <ListBox x:Name="LayersList" ItemsSource="{Binding LayerRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent"
+                                <ListBox x:Name="LayersList" ItemsSource="{Binding LayerRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent" PreviewMouseWheel="OnListWheel"
                                          VirtualizingPanel.IsVirtualizing="True" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
                                          HorizontalContentAlignment="Stretch" Padding="0" SelectionMode="Single">
                                     <ListBox.ItemContainerStyle>
                                         <Style TargetType="ListBoxItem">
                                             <Setter Property="Padding" Value="0" />
-                                            <Setter Property="Margin" Value="0" />
+                                            <Setter Property="Margin" Value="0,0,10,0" />
                                             <Setter Property="Focusable" Value="False" />
                                             <Setter Property="Template">
                                                 <Setter.Value>
@@ -681,11 +746,11 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
-                                <ListBox x:Name="ArtboardsList" ItemsSource="{Binding ArtboardRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent"
+                                <ListBox x:Name="ArtboardsList" ItemsSource="{Binding ArtboardRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent" PreviewMouseWheel="OnListWheel"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Visibility="Collapsed">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <DockPanel Height="40" Background="Transparent" MouseLeftButtonDown="OnArtboardRowDown">
+                                            <DockPanel Height="40" Background="Transparent" MouseLeftButtonDown="OnArtboardRowDown" Margin="0,0,10,0">
                                                 <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DeleteArtboardCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Common.Delete}">
                                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="11" />
                                                 </Button>

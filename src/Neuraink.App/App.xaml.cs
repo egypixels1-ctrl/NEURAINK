@@ -174,6 +174,7 @@ public partial class App : Application
                     DemoBrush(vm.Annotate);
                     int n = vm.Annotate.Ann.Segments.Count(x => x.Kind == "stroke");
                     var path = Path.Combine(Path.GetTempPath(), "neuraink-roundtrip.ai");
+                    vm.Annotate.PickStyleDialog = (_, ready) => ready ?? vm.CurrentStyle;   // the style window answered
                     vm.Annotate.SaveInPlace();
                     bool written = vm.Annotate.WriteDocument(path);
                     var pkg = Services.DocumentFiles.ReadAi(path);
@@ -182,6 +183,88 @@ public partial class App : Application
                     var bytes = File.ReadAllBytes(path);
                     Check(System.Text.Encoding.ASCII.GetString(bytes, 0, 8).StartsWith("%PDF-"), "ai-roundtrip: the .ai is not PDF-compatible");
                     vm.OpenDocument(path);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "library-ai":
+                // an artboard saved (Ctrl+S): its style asked (answered here), its .ai and picture in the library, marked "ai"
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var text = vm.Library.Items.Select(i => i.Text).FirstOrDefault(t => t.Length > 0) ?? "محمد";
+                    if (vm.NewArtboard(text, 1400, 1000) is not { } board) return;
+                    vm.OpenAnnotate(board.Id);
+                    DemoBrush(vm.Annotate);
+                    vm.Annotate.PickStyleDialog = (_, ready) => ready ?? vm.CurrentStyle;
+                    Check(vm.Annotate.SaveInPlace(), "library-ai: not saved");
+                    var piece = vm.Library.Items.FirstOrDefault(i => i.Id == board.Id);
+                    Check(piece is { IsAi: true } && File.Exists(piece.PathOf(piece.Ai)) && File.Exists(piece.PathOf(piece.Png)),
+                        "library-ai: the artboard is not in the library as a .ai piece");
+                    Check(piece == null || piece.Ai.Contains("(2)"), "library-ai: a name taken already did not become «name (2)»");
+                    vm.Go(vm.LibraryPage);
+                    vm.LibraryPage.OnlyAi = true;
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "shapes":
+                // the Shape tools: a star, a rounded rectangle, an ellipse drawn as ink; all picked (Ctrl+A), Opacity 50 %
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    if (a.Image is not { } img) return;
+                    double w = img.PixelWidth, h = img.PixelHeight;
+                    a.SetToolByKey(6);
+                    a.PictureOpacity = 45;
+                    a.UseShape(ShapeBuilder.Star);
+                    a.AddShape(ShapeBuilder.Star, a.ShapeFit(ShapeBuilder.Star, new Point(w * 0.25, h * 0.3), new Point(w * 0.25, h * 0.12), false, false));
+                    a.UseShape(ShapeBuilder.Rounded);
+                    a.AddShape(ShapeBuilder.Rounded, a.ShapeFit(ShapeBuilder.Rounded, new Point(w * 0.45, h * 0.15), new Point(w * 0.8, h * 0.4), false, false));
+                    a.UseShape(ShapeBuilder.Ellipse);
+                    a.AddShape(ShapeBuilder.Ellipse, a.ShapeFit(ShapeBuilder.Ellipse, new Point(w * 0.2, h * 0.55), new Point(w * 0.5, h * 0.85), false, false));
+                    a.UseShape(ShapeBuilder.Polygon);
+                    a.AddShape(ShapeBuilder.Polygon, a.ShapeFit(ShapeBuilder.Polygon, new Point(w * 0.72, h * 0.7), new Point(w * 0.72, h * 0.52), true, false));
+                    a.SelectAll();
+                    a.SetOpacity(50);
+                    Check(a.Ann.Segments.Count(x => x.Shape != null) == 4, "shapes: the four shapes were not made");
+                    Check(a.Selection.Count >= 4 && a.Selection.All(x => Math.Abs((x.Opacity ?? 1) - 0.5) < 0.01) && a.OpacityText == "50%",
+                        "shapes: Select All / Opacity did not reach every shape");
+                    // copy and paste in place: four more, picked
+                    a.CopySelection();
+                    a.Paste("inplace", null);
+                    Check(a.Ann.Segments.Count(x => x.Shape != null) == 8 && a.Selection.Count >= 4, "shapes: copy / paste in place did not make copies");
+                    a.UndoStep();
+                    a.UseShape(ShapeBuilder.Star);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "letters-rows":
+                // the Letters list: a row for each word, small tiles, the first letter black
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (vm.NewArtboard("عمر و سلمى احباب قلبي", 1600, 1000) is not { } board) return;
+                    vm.OpenAnnotate(board.Id);
+                    var a = vm.Annotate;
+                    Check(a.ChipWords.Count == 5 && a.ChipWords[1].Chips.Count == 1, "letters-rows: the words are not one row each");
+                    Check(AnnotateViewModel.ChipColor(0) == System.Windows.Media.Colors.Black, "letters-rows: the first letter is not black");
+                    DemoBrush(a);
+                    a.UseCurvature();
+                    a.SelectStroke(a.Ann.Segments.FirstOrDefault(x => x.Kind == "stroke"));
+                    a.CurvPoint = 1;
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "ornaments":
+                // Library ▸ Ornaments: an ornament drawn (tool 8) and saved, then its page
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    if (a.Image is not { } img) return;
+                    double w = img.PixelWidth, h = img.PixelHeight;
+                    DemoBrush(a);
+                    a.SetToolByKey(8);
+                    a.BeginStroke(new Point(w * 0.2, h * 0.8), 0);
+                    for (int k = 1; k <= 30; k++) a.ExtendStroke(new Point(w * (0.2 + 0.5 * k / 30), h * (0.8 - 0.15 * Math.Sin(k / 30.0 * Math.PI))), 0, 0.5);
+                    a.EndStroke(stay: true, zoom: 0.5);
+                    a.Save();
+                    vm.Go(vm.OrnamentsPage);
+                    Check(vm.OrnamentsPage.Tiles.Count > 0, "ornaments: the ornament is not in Library ▸ Ornaments");
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "scissors-anchors":

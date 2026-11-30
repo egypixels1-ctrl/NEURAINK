@@ -19,6 +19,10 @@ public sealed class Artboard
     [JsonPropertyName("ref_y")] public double RefY { get; set; }
     [JsonPropertyName("ref_scale")] public double RefScale { get; set; } = 1;
     [JsonPropertyName("ref_opacity")] public double RefOpacity { get; set; } = 0.35;
+    /// <summary>The style folder of the library the artboard is saved into (as a .ai piece); null until its first save.</summary>
+    [JsonPropertyName("style")] public string? Style { get; set; }
+    /// <summary>Its file name in that style folder (without .ai): the text, or "text (2)" when the name was taken.</summary>
+    [JsonPropertyName("library_name")] public string? LibraryName { get; set; }
 }
 
 /// <summary>A reference picture placed on an artboard: where, how big, and its state in the Layers panel.</summary>
@@ -32,7 +36,9 @@ public sealed class RefPicture
     [JsonPropertyName("hidden")] public bool Hidden { get; set; }
     [JsonPropertyName("locked")] public bool Locked { get; set; }
     [JsonPropertyName("layer")] public int Layer { get; set; } = 1;
-    public RefPicture Copy() => new() { File = File, X = X, Y = Y, Scale = Scale, Name = Name, Hidden = Hidden, Locked = Locked, Layer = Layer };
+    /// <summary>Its own opacity (the studio's Opacity); null = the artboard's older shared picture opacity.</summary>
+    [JsonPropertyName("opacity")] public double? Opacity { get; set; }
+    public RefPicture Copy() => new() { File = File, X = X, Y = Y, Scale = Scale, Name = Name, Hidden = Hidden, Locked = Locked, Layer = Layer, Opacity = Opacity };
 }
 
 /// <summary>

@@ -491,10 +491,22 @@ public static class StrokeGeometry
         var key = KeyOf(s);
         if (Cache.TryGetValue(s, out var hit) && hit.Key == key) return hit.Geometry;
         Geometry g;
-        if (s.Fit is { Count: > 0 } f)
+        if (s.Filled && s.Fit is { Count: > 0 } sf) g = ClosedShape(sf);
+        else if (s.Fit is { Count: > 0 } f)
             g = s.Taper is { Length: > 0 } t ? BuildTapered(SampleFit(f), s.Brush!, t) : Build(SampleFit(f), s.Brush!, 0);
         else g = Build(s.Stroke!, s.Brush!, s.Fidelity);
         Cache.AddOrUpdate(s, new Cached(key, g));
+        return g;
+    }
+
+    /// <summary>A shape of the Shape tools: its curves closed and filled (no nib along them).</summary>
+    public static Geometry ClosedShape(IReadOnlyList<double[]> fit)
+    {
+        var fig = new PathFigure { StartPoint = new Point(fit[0][0], fit[0][1]), IsClosed = true, IsFilled = true };
+        foreach (var c in fit) fig.Segments.Add(new BezierSegment(new Point(c[2], c[3]), new Point(c[4], c[5]), new Point(c[6], c[7]), true));
+        var g = new PathGeometry { FillRule = FillRule.Nonzero };
+        g.Figures.Add(fig);
+        g.Freeze();
         return g;
     }
 
@@ -538,7 +550,7 @@ public static class StrokeGeometry
         }
         var t = s.Brush;
         var tp = s.Taper;
-        return string.Create(CultureInfo.InvariantCulture, $"{n}|{sum:R}|{wsum:R}|{t?.Size}|{t?.Angle}|{t?.Roundness}|{s.Fidelity}|{tp?.Length:R}|{tp?.Fill:R}|{tp?.Bend:R}|{tp?.Side}");
+        return string.Create(CultureInfo.InvariantCulture, $"{n}|{sum:R}|{wsum:R}|{t?.Size}|{t?.Angle}|{t?.Roundness}|{s.Fidelity}|{s.Shape}|{tp?.Length:R}|{tp?.Fill:R}|{tp?.Bend:R}|{tp?.Side}");
     }
 
     /// <summary>All the strokes of a letter as one filled outline (overlaps merged).</summary>

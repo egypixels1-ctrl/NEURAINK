@@ -27,6 +27,16 @@ public sealed partial class NavItem : ObservableObject
     [ObservableProperty] private bool _isSelected;
 }
 
+/// <summary>A page of the Library's own bar (Pieces · Letter Library · Tashkeel · Ornaments).</summary>
+public sealed partial class SectionItem : ObservableObject
+{
+    public required string Key { get; init; }
+    public required string TitleKey { get; init; }
+    public string Title => Loc.T(TitleKey);
+    public void Refresh() => OnPropertyChanged(nameof(Title));
+    [ObservableProperty] private bool _isSelected;
+}
+
 /// <summary>A document of File ▸ Open Recent.</summary>
 public sealed record RecentFile(string Path)
 {
@@ -112,6 +122,8 @@ public sealed partial class MainViewModel : ObservableObject
     public LibraryViewModel LibraryPage { get; }
     public AnnotateViewModel Annotate { get; }
     public LettersViewModel LettersPage { get; }
+    public MarksViewModel TashkeelPage { get; }
+    public MarksViewModel OrnamentsPage { get; }
     public SettingsViewModel SettingsPage { get; }
 
     public ObservableCollection<NavItem> Nav { get; } = [];
@@ -145,17 +157,21 @@ public sealed partial class MainViewModel : ObservableObject
         LibraryPage = new LibraryViewModel(this);
         Annotate = new AnnotateViewModel(this);
         LettersPage = new LettersViewModel(this);
+        TashkeelPage = new MarksViewModel(this, "diacritic");
+        OrnamentsPage = new MarksViewModel(this, "ornament");
         SettingsPage = new SettingsViewModel(this);
 
+        // the top bar: Knowledge Studio right after the Dashboard; the Letter Library is a page of the Library now
         Nav.Add(new NavItem { Key = "Nav.Dashboard", Glyph = "\uE9D2", Page = () => Dashboard, IsFirst = true });
-        Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = () => LibraryPage });
         Nav.Add(new NavItem { Key = "Nav.Annotate", Glyph = "\uE70F", IconKey = "BrainGeometry", Page = () => Annotate });
-        Nav.Add(new NavItem { Key = "Nav.Letters", Glyph = "\uE8D2", Page = () => LettersPage });
+        Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = SectionPage });
         Nav.Add(new NavItem { Key = "Nav.Compose", Glyph = "\uE945", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Nav.Train", Glyph = "\uE99A", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Nav.Settings", Glyph = "\uE713", Page = () => SettingsPage });
+        foreach (var (key, title) in new[] { ("pieces", "LibTab.Pieces"), ("letters", "Nav.Letters"), ("tashkeel", "LibTab.Tashkeel"), ("ornaments", "LibTab.Ornaments") })
+            LibrarySections.Add(new SectionItem { Key = key, TitleKey = title, IsSelected = key == "pieces" });
 
-        LanguageService.Changed += () => { foreach (var n in Nav) n.Refresh(); RefreshCounts(); };
+        LanguageService.Changed += () => { foreach (var n in Nav) n.Refresh(); foreach (var x in LibrarySections) x.Refresh(); RefreshCounts(); };
         RefreshCounts();
         SelectedNav = Nav[0];
         LoadRecent();
@@ -232,15 +248,57 @@ public sealed partial class MainViewModel : ObservableObject
         _shownNav = value;
         foreach (var n in Nav) n.IsSelected = n == value;
         var page = value.Page();
-        if (page == Dashboard) Dashboard.Refresh();
-        if (page == LettersPage) LettersPage.Refresh();
+        RefreshPage(page);
         if (page == Annotate && Annotate.Item == null && Annotate.Tabs.Count == 0 && !Annotate.NoTabs) Annotate.RestoreTabs();
         CurrentPage = page;
     }
 
-    /// <summary>A page name clicked in the top bar.</summary>
+    private void RefreshPage(object? page)
+    {
+        if (page == Dashboard) Dashboard.Refresh();
+        if (page == LettersPage) LettersPage.Refresh();
+        if (page is MarksViewModel marks) marks.Refresh();
+    }
+
+    /// <summary>Knowledge Studio keeps its own margins; the other pages stand a little further from the window's edge.</summary>
+    public bool IsStudio => CurrentPage == Annotate;
+    partial void OnCurrentPageChanged(object? value) => OnPropertyChanged(nameof(IsStudio));
+
+    /// <summary>A page name clicked in the top bar (Library: always its Pieces).</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void Navigate(NavItem? n) { if (n != null && !n.IsSoon) SelectedNav = n; }
+    private void Navigate(NavItem? n)
+    {
+        if (n == null || n.IsSoon) return;
+        if (n.Key == "Nav.Library") { ShowSection("pieces"); return; }
+        SelectedNav = n;
+    }
+
+    // ---- the Library's own bar: Pieces · Letter Library · Tashkeel · Ornaments (more pages of the library can join it)
+    public ObservableCollection<SectionItem> LibrarySections { get; } = [];
+    private string _librarySection = "pieces";
+    private NavItem? LibraryNav => Nav.FirstOrDefault(n => n.Key == "Nav.Library");
+
+    private object? SectionPage() => _librarySection switch
+    {
+        "letters" => LettersPage, "tashkeel" => TashkeelPage, "ornaments" => OrnamentsPage, _ => LibraryPage,
+    };
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ShowLibrarySection(string? key) => ShowSection(key ?? "pieces");
+
+    public void ShowSection(string key)
+    {
+        _librarySection = key;
+        foreach (var x in LibrarySections) x.IsSelected = x.Key == key;
+        if (LibraryNav is not { } nav) return;
+        if (SelectedNav == nav)
+        {
+            var page = SectionPage();
+            RefreshPage(page);
+            CurrentPage = page;
+        }
+        else SelectedNav = nav;
+    }
 
     // ------------------------------------------------------------------ File menu (like Illustrator's)
     public ObservableCollection<RecentFile> RecentFiles { get; } = [];
@@ -303,15 +361,45 @@ public sealed partial class MainViewModel : ObservableObject
     private void FilePlace() { Go(Annotate); Annotate.AddReferenceCommand.Execute(null); }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileExport(string? format) { Go(Annotate); Annotate.Export(format ?? "png"); }
+    private void FileExport(string? format) { Go(Annotate); Annotate.Export(format); }
+
+    /// <summary>File ▸ PNG size: ×1, ×2 or ×4 for File ▸ Export.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FilePngScale(string? scale)
+    {
+        if (double.TryParse(scale, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v is 1 or 2 or 4)
+            Annotate.ExportPngScale = v;
+        OnPropertyChanged(nameof(PngScale1)); OnPropertyChanged(nameof(PngScale2)); OnPropertyChanged(nameof(PngScale4));
+    }
+
+    public bool PngScale1 => Settings.ExportPngScale == 1;
+    public bool PngScale2 => Settings.ExportPngScale == 2;
+    public bool PngScale4 => Settings.ExportPngScale == 4;
+
+    /// <summary>File ▸ Change style…: the piece of the artboard in front moves to another style folder of the library.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void FileChangeStyle() { Go(Annotate); Annotate.ChangeStyleCommand.Execute(null); }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void FileClose() { if (CurrentPage == Annotate) Annotate.CloseTab(null); }
 
     public void Go(object page)
     {
+        if (page == LibraryPage) { ShowSection("pieces"); return; }
+        if (page == LettersPage) { ShowSection("letters"); return; }
+        if (page == TashkeelPage) { ShowSection("tashkeel"); return; }
+        if (page == OrnamentsPage) { ShowSection("ornaments"); return; }
         var nav = Nav.FirstOrDefault(n => n.Page() == page);
         if (nav != null) SelectedNav = nav;
+    }
+
+    /// <summary>The library of the style shown read again (after a piece of an artboard was saved into it).</summary>
+    public void RefreshLibrary()
+    {
+        Library = new Library(Database.LibraryFolder(Settings.Style));
+        _others = null;
+        RefreshCounts();
+        LibraryPage.Reload();
     }
 
     public void OpenAnnotate(int id, bool newTab = false)
@@ -439,7 +527,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void MovePieces(IReadOnlyList<LibraryItem> items, string targetStyle, bool copy)
     {
         var target = Path.Combine(Database.LibraryRoot, targetStyle);
-        var list = items.Where(i => !i.IsArtboard && !string.Equals(i.Folder.TrimEnd('\\', '/'), target, StringComparison.OrdinalIgnoreCase)).ToList();
+        var list = items.Where(i => !i.IsArtboard && !i.IsAi && !string.Equals(i.Folder.TrimEnd('\\', '/'), target, StringComparison.OrdinalIgnoreCase)).ToList();
         if (list.Count == 0) return;
         Directory.CreateDirectory(target);
         var used = Database.UsedIds();
@@ -549,8 +637,10 @@ public sealed partial class MainViewModel : ObservableObject
             else
             {
                 rows.Add(it.Id);
-                foreach (var rel in new[] { it.Png, it.Svg, it.Thumb })
+                foreach (var rel in new[] { it.Png, it.Svg, it.Thumb, it.Ai }.Distinct())
                     if (!string.IsNullOrWhiteSpace(rel)) files.Add(it.PathOf(rel));
+                // a piece of an artboard: the artboard stays (it shows as an artboard again)
+                if (it.IsAi && Artboards.Get(it.Id) is { } board) { board.Style = null; board.LibraryName = null; Artboards.Save(board); }
             }
             if (dropWork && Annotations.State(it.Id) != "")
             {
@@ -655,7 +745,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Order of the work: single words first, most frequent texts first.</summary>
     public int? NextToSegment(int after, IReadOnlySet<int>? skip = null)
     {
-        var order = Library.Items
+        var order = Library.Items.Where(i => !i.IsAi)
             .OrderBy(i => i.Words != 1).ThenByDescending(i => i.Freq).ThenBy(i => i.Text, StringComparer.Ordinal).ThenBy(i => i.Id)
             .ToList();
         int start = after == 0 ? 0 : order.FindIndex(i => i.Id == after) + 1;
