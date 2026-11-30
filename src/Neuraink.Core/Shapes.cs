@@ -35,8 +35,8 @@ public static class ShapeBuilder
         r = Math.Clamp(r, 0, Math.Min(Math.Abs(w), Math.Abs(h)) / 2);
         if (r < 1e-6) return Rect(x, y, w, h);
         double k = r * Kappa, x1 = x + w, y1 = y + h;
-        var fit = new List<double[]>
-        {
+        List<double[]> fit =
+        [
             Line(x + r, y, x1 - r, y),
             [x1 - r, y, x1 - r + k, y, x1, y + r - k, x1, y + r, 0, 0],
             Line(x1, y + r, x1, y1 - r),
@@ -45,7 +45,7 @@ public static class ShapeBuilder
             [x + r, y1, x + r - k, y1, x, y1 - r + k, x, y1 - r, 0, 0],
             Line(x, y1 - r, x, y + r),
             [x, y + r, x, y + r - k, x + r - k, y, x + r, y, 0, 0],
-        };
+        ];
         return fit;
     }
 
