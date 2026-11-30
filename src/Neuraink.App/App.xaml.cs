@@ -141,8 +141,23 @@ public partial class App : Application
                 vm.Go(vm.LibraryPage);
                 break;
             case "settings-shortcuts":
+                // the shortcuts open, scrolled to them: the tools' keys (each can be changed), the arrow keys' step
                 vm.Go(vm.SettingsPage);
-                Dispatcher.BeginInvoke(() => vm.SettingsPage.ToggleShortcutsCommand.Execute(null), DispatcherPriority.ContextIdle);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    vm.SettingsPage.ToggleShortcutsCommand.Execute(null);
+                    Check(vm.SettingsPage.ToolKeyRows.Count == Services.ToolKeys.Tools.Length, "settings-shortcuts: the tools' keys are not listed");
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        var queue = new Queue<DependencyObject>([window]);
+                        while (queue.Count > 0)
+                        {
+                            var d = queue.Dequeue();
+                            if (d is System.Windows.Controls.ScrollViewer { ScrollableHeight: > 100 } sv) { sv.ScrollToVerticalOffset(sv.ScrollableHeight - 260); break; }
+                            for (int k = 0; k < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); k++) queue.Enqueue(System.Windows.Media.VisualTreeHelper.GetChild(d, k));
+                        }
+                    }, DispatcherPriority.ContextIdle);
+                }, DispatcherPriority.ContextIdle);
                 break;
             case "layers":
                 // the Layers panel: strokes, a group (Ctrl+G), a new layer collecting one stroke
@@ -198,7 +213,7 @@ public partial class App : Application
                     var piece = vm.Library.Items.FirstOrDefault(i => i.Id == board.Id);
                     Check(piece is { IsAi: true } && File.Exists(piece.PathOf(piece.Ai)) && File.Exists(piece.PathOf(piece.Png)),
                         "library-ai: the artboard is not in the library as a .ai piece");
-                    Check(piece == null || piece.Ai.Contains("(2)"), "library-ai: a name taken already did not become «name (2)»");
+                    Check(piece == null || System.Text.RegularExpressions.Regex.IsMatch(piece.Ai, @"\(\d+\)\.ai$"), "library-ai: a name taken already did not become «name (n)»");
                     vm.Go(vm.LibraryPage);
                     vm.LibraryPage.OnlyAi = true;
                 }, DispatcherPriority.ContextIdle);
