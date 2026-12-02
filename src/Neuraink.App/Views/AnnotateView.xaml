@@ -18,7 +18,7 @@
     <DockPanel>
         <!-- header -->
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                 <Button Command="{Binding PreviousCommand}" Margin="0,0,8,0" Padding="12,7">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE72B;" FontSize="12" Margin="0,0,8,0" />
@@ -47,9 +47,87 @@
                     </StackPanel>
                 </Button>
             </StackPanel>
-            <TextBlock DockPanel.Dock="Left" Text="{DynamicResource Nav.Annotate}" Style="{StaticResource PageTitle}" VerticalAlignment="Center" />
+            <TextBlock DockPanel.Dock="Left" Text="{DynamicResource Nav.Annotate}" Style="{StaticResource PageTitle}" VerticalAlignment="Center"
+                       Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}" />
+            <!-- Design Mode: Fill ▾  Stroke ▾  Stroke: [weight], then Opacity (like Illustrator's Control bar); no title -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" FlowDirection="LeftToRight"
+                        Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
+                <Border CornerRadius="8" Padding="6,4" Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <!-- Fill -->
+                        <ToggleButton x:Name="FillArrow" Padding="4,2" MinWidth="0" MinHeight="0" Focusable="False" Background="Transparent" BorderThickness="0" ToolTip="{DynamicResource Color.FillTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="20" Height="20">
+                                    <Border Background="{Binding FillBrush}" BorderBrush="#80808080" BorderThickness="1" />
+                                    <Line X1="19" Y1="1" X2="1" Y2="19" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding FillIsNone, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="5,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Popup IsOpen="{Binding IsChecked, ElementName=FillArrow}" PlacementTarget="{Binding ElementName=FillArrow}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                            <Border Margin="0,6,0,0" CornerRadius="8" Padding="10" Background="#F2202024" BorderBrush="#44FFFFFF" BorderThickness="1" Width="230">
+                                <ItemsControl ItemsSource="{Binding Swatches}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.PickFillSwatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                    Click="OnSwatchPopupPick" Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,5,5" ToolTip="{Binding Name}">
+                                                <Grid Width="22" Height="22">
+                                                    <Border Background="{Binding Brush}" BorderBrush="#80808080" BorderThickness="1" />
+                                                    <Line X1="21" Y1="1" X2="1" Y2="21" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding IsNone, Converter={StaticResource BoolToVis}}" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
+                        <!-- Stroke -->
+                        <ToggleButton x:Name="StrokeArrow" Padding="4,2" Margin="6,0,0,0" MinWidth="0" MinHeight="0" Focusable="False" Background="Transparent" BorderThickness="0" ToolTip="{DynamicResource Color.StrokeTip}">
+                            <StackPanel Orientation="Horizontal">
+                                <Grid Width="20" Height="20">
+                                    <Border BorderBrush="{Binding StrokeBrush}" BorderThickness="5" />
+                                    <Border BorderBrush="#80808080" BorderThickness="1" />
+                                    <Line X1="19" Y1="1" X2="1" Y2="19" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding StrokeIsNone, Converter={StaticResource BoolToVis}}" />
+                                </Grid>
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="5,0,0,0" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </ToggleButton>
+                        <Popup IsOpen="{Binding IsChecked, ElementName=StrokeArrow}" PlacementTarget="{Binding ElementName=StrokeArrow}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                            <Border Margin="0,6,0,0" CornerRadius="8" Padding="10" Background="#F2202024" BorderBrush="#44FFFFFF" BorderThickness="1" Width="230">
+                                <ItemsControl ItemsSource="{Binding Swatches}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.PickStrokeSwatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                    Click="OnSwatchPopupPick" Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,5,5" ToolTip="{Binding Name}">
+                                                <Grid Width="22" Height="22">
+                                                    <Border Background="{Binding Brush}" BorderBrush="#80808080" BorderThickness="1" />
+                                                    <Line X1="21" Y1="1" X2="1" Y2="21" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding IsNone, Converter={StaticResource BoolToVis}}" />
+                                                </Grid>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Border>
+                        </Popup>
+                        <!-- Stroke: its weight (pt) -->
+                        <TextBlock Text="{DynamicResource Color.Stroke}" FontSize="12.5" VerticalAlignment="Center" Margin="12,0,6,0" TextDecorations="Underline" />
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,3,0">
+                            <RepeatButton Click="OnStrokeUp" Padding="0" Width="16" Height="12" MinWidth="0" MinHeight="0" Focusable="False" Background="Transparent" BorderThickness="0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE70E;" FontSize="7" />
+                            </RepeatButton>
+                            <RepeatButton Click="OnStrokeDown" Padding="0" Width="16" Height="12" MinWidth="0" MinHeight="0" Focusable="False" Background="Transparent" BorderThickness="0">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="7" />
+                            </RepeatButton>
+                        </StackPanel>
+                        <ComboBox x:Name="StrokeWeightBox" IsEditable="True" Width="86" FontSize="12.5" ItemsSource="{Binding StrokeWeightItems, Mode=OneTime}" SelectionChanged="OnStrokeWeightPicked"
+                                  Text="{Binding StrokeWidthText, UpdateSourceTrigger=LostFocus}" KeyDown="OnStrokeWeightKey" MaxDropDownHeight="320" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
             <!-- the bar of the picked object, like Illustrator's Control bar: Opacity first -->
-            <Border DockPanel.Dock="Left" Margin="24,0,0,0" VerticalAlignment="Center" CornerRadius="8" Padding="10,4,4,4"
+            <Border DockPanel.Dock="Left" Margin="12,0,0,0" VerticalAlignment="Center" CornerRadius="8" Padding="10,4,4,4"
                     Background="{DynamicResource SubtleFillColorSecondaryBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                     IsEnabled="{Binding OpacityEnabled}">
                 <Border.Style>
@@ -107,7 +185,7 @@
                         <!-- the black arrow of Illustrator -->
                         <Path Data="M0,0 L0,15 L4,11.4 L6.8,17.6 L9.2,16.5 L6.5,10.5 L11.5,10.5 Z" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="12" Height="18" Stretch="Uniform" />
                     </Button>
-                    <Button Command="{Binding UsePenCommand}" ToolTip="{DynamicResource Tool.PenSwitch}">
+                    <Button Command="{Binding UsePenCommand}" ToolTip="{DynamicResource Tool.PenSwitch}" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
                                 <Style.Triggers>
@@ -364,16 +442,57 @@
 
                         <!-- Add to library: a folder of pieces into a style folder of the library -->
                         <Button Command="{Binding AddToLibraryCommand}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,26,14,0" Padding="7"
+                                Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}"
                                 Focusable="False" ToolTip="{DynamicResource Studio.AddToLib}" Background="#CC1C1C1E" BorderBrush="#44FFFFFF">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Foreground="White" />
                         </Button>
 
                         <!-- every tab closed -->
-                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoTabs, Converter={StaticResource BoolToVis}}"
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
                                     FlowDirection="{Binding FlowDirection, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding NoTabs}" Value="True" />
+                                                <Condition Binding="{Binding IsDesign}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
                             <TextBlock Text="{DynamicResource Tabs.None}" FontSize="17" HorizontalAlignment="Center" />
                             <Button Command="{Binding OpenNextPieceCommand}" Style="{DynamicResource AccentButtonStyle}" Padding="16,7" Margin="0,14,0,0" HorizontalAlignment="Center">
                                 <TextBlock Text="{DynamicResource Tabs.Next}" />
+                            </Button>
+                        </StackPanel>
+                        <!-- Design Mode with no document: File ▸ New Document -->
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    FlowDirection="{Binding FlowDirection, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsDesign}" Value="True" />
+                                                <Condition Binding="{Binding HasItem}" Value="False" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE790;" FontSize="40" HorizontalAlignment="Center" Opacity="0.5" />
+                            <TextBlock Text="{DynamicResource Doc.NoneOpen}" FontSize="17" HorizontalAlignment="Center" Margin="0,12,0,0" />
+                            <Button Command="{Binding AskNewDocumentCommand}" Style="{DynamicResource AccentButtonStyle}" Padding="16,7" Margin="0,14,0,0" HorizontalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0" />
+                                    <TextBlock Text="{DynamicResource Doc.New}" />
+                                </StackPanel>
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -428,12 +547,15 @@
                                         </Path.Style>
                                     </Path>
                                 </Button>
-                                <TextBlock Text="{DynamicResource Ann.Text}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                <TextBlock Text="{DynamicResource Ann.Text}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"
+                                           Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}" />
+                                <TextBlock Text="{DynamicResource Doc.Pictures}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center"
+                                           Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}" />
                             </DockPanel>
                             <TextBox Text="{Binding Text, UpdateSourceTrigger=PropertyChanged, Delay=400}" FontSize="18" FontWeight="SemiBold"
-                                     FlowDirection="RightToLeft" Padding="10,6" />
-                            <TextBlock Text="{DynamicResource Ann.Fix}" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,6,0,0" />
-                            <CheckBox IsChecked="{Binding IsTestSet}" Margin="0,10,0,0" Focusable="False">
+                                     FlowDirection="RightToLeft" Padding="10,6" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{DynamicResource Ann.Fix}" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,6,0,0" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}" />
+                            <CheckBox IsChecked="{Binding IsTestSet}" Margin="0,10,0,0" Focusable="False" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
                                     <TextBlock Text="{DynamicResource Ann.TestSet}" FontSize="12.5" />
                                     <TextBlock Text="{DynamicResource Ann.TestSetS}" Style="{StaticResource Muted}" FontSize="11" />
@@ -443,7 +565,7 @@
                     </Border>
 
                     <!-- Letters: one row per word (a letter alone is a row of its own), small tiles; folds with the arrow -->
-                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10">
+                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleLettersCommand}" ToolTip="{DynamicResource Panel.FoldList}">
@@ -500,7 +622,7 @@
                     </Border>
 
                     <!-- Tools: folds with the arrow -->
-                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10">
+                    <Border Style="{StaticResource Card}" Padding="14,12" Margin="0,0,0,10" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
                             <DockPanel>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleToolsCommand}" ToolTip="{DynamicResource Panel.FoldList}">
@@ -641,6 +763,140 @@
                                 <TextBlock Text="{DynamicResource Brush.Accurate}" Style="{StaticResource Muted}" FontSize="11" />
                             </DockPanel>
                         </StackPanel>
+                    </Border>
+
+                    <!-- ============ Swatches | Color (Design Mode, like Illustrator): the colours of the fill and the stroke ============ -->
+                    <Border Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10" Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="10,8,8,4">
+                                <Button x:Name="SwatchViewButton" DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleSwatchViewCommand}" ToolTip="{DynamicResource Color.View}">
+                                    <TextBlock FontSize="12">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                <Setter Property="Text" Value="&#xF0E2;" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SwatchesAsList}" Value="True"><Setter Property="Text" Value="&#xE8FD;" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="SwatchesTab" Content="{DynamicResource Color.Swatches}" GroupName="colorTab" IsChecked="True" Style="{StaticResource PanelTab}" Checked="OnColorTab" />
+                                    <RadioButton x:Name="ColorTab" Content="{DynamicResource Color.Title}" GroupName="colorTab" Style="{StaticResource PanelTab}" Checked="OnColorTab" />
+                                </StackPanel>
+                            </DockPanel>
+                            <!-- Swatches: None, White, Black, then one's own (+ adds the colour in front, the bin removes the one picked) -->
+                            <StackPanel x:Name="SwatchesPane" Margin="12,6,10,8">
+                                <ItemsControl ItemsSource="{Binding Swatches}" Visibility="{Binding SwatchesAsList, Converter={StaticResource InverseBoolToVis}}">
+                                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.PickSwatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                    Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,5,5" ToolTip="{Binding Name}">
+                                                <Border x:Name="Ring" BorderThickness="2" BorderBrush="Transparent" CornerRadius="2" Padding="1">
+                                                    <Grid Width="22" Height="22">
+                                                    <Border x:Name="Sq" Background="{Binding Brush}" BorderBrush="#80808080" BorderThickness="1" />
+                                                    <Line X1="21" Y1="1" X2="1" Y2="21" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding IsNone, Converter={StaticResource BoolToVis}}" />
+                                                </Grid>
+                                                </Border>
+                                            </Button>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource BrandBrush}" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{Binding Swatches}" Visibility="{Binding SwatchesAsList, Converter={StaticResource BoolToVis}}" FlowDirection="LeftToRight">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.PickSwatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                                    Template="{StaticResource BareButton}" Cursor="Hand" HorizontalContentAlignment="Stretch">
+                                                <Border x:Name="Row" Padding="4,3" CornerRadius="4" Background="Transparent">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <Grid Width="18" Height="18">
+                                                    <Border x:Name="Sq" Background="{Binding Brush}" BorderBrush="#80808080" BorderThickness="1" />
+                                                    <Line X1="17" Y1="1" X2="1" Y2="17" Stroke="#E53935" StrokeThickness="1.6" Visibility="{Binding IsNone, Converter={StaticResource BoolToVis}}" />
+                                                </Grid>
+                                                        <TextBlock Text="{Binding Name}" FontSize="12" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Button>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandSoftBrush}" /></DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,4,0,0">
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding AddSwatchCommand}" ToolTip="{DynamicResource Color.AddSwatch}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
+                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding DeleteSwatchCommand}" ToolTip="{DynamicResource Color.DeleteSwatch}"><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" /></Button>
+                                </StackPanel>
+                            </StackPanel>
+                            <!-- Color: the Fill and Stroke squares (click: in front; double click: the colour window), #, the spectrum -->
+                            <Grid x:Name="ColorPane" Margin="12,6,12,12" Visibility="Collapsed" FlowDirection="LeftToRight">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,14,0">
+                                    <Canvas Width="48" Height="48">
+                                        <!-- the stroke (behind unless in front) -->
+                                        <Grid x:Name="StrokeSquare" Canvas.Left="16" Canvas.Top="16" Width="30" Height="30" Cursor="Hand" Background="Transparent"
+                                              MouseLeftButtonDown="OnStrokeSquareDown" ToolTip="{DynamicResource Color.StrokeTip}">
+                                            <Grid.Style>
+                                                <Style TargetType="Grid">
+                                                    <Setter Property="Panel.ZIndex" Value="0" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding StrokeActive}" Value="True"><Setter Property="Panel.ZIndex" Value="2" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                                            <Border BorderBrush="{Binding StrokeBrush}" BorderThickness="7" />
+                                            <Border BorderBrush="#80808080" BorderThickness="1" />
+                                            <Border BorderBrush="#80808080" BorderThickness="1" Margin="7" />
+                                            <Line X1="29" Y1="1" X2="1" Y2="29" Stroke="#E53935" StrokeThickness="1.8" Visibility="{Binding StrokeIsNone, Converter={StaticResource BoolToVis}}" />
+                                        </Grid>
+                                        <!-- the fill -->
+                                        <Grid x:Name="FillSquare" Canvas.Left="0" Canvas.Top="0" Width="30" Height="30" Cursor="Hand" Panel.ZIndex="1"
+                                              MouseLeftButtonDown="OnFillSquareDown" ToolTip="{DynamicResource Color.FillTip}">
+                                            <Border Background="{Binding FillBrush}" BorderBrush="#80808080" BorderThickness="1" />
+                                            <Line X1="29" Y1="1" X2="1" Y2="29" Stroke="#E53935" StrokeThickness="1.8" Visibility="{Binding FillIsNone, Converter={StaticResource BoolToVis}}" />
+                                        </Grid>
+                                    </Canvas>
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                        <Button Style="{StaticResource PanelIconButton}" Command="{Binding DefaultColorsCommand}" ToolTip="{DynamicResource Color.DefaultTip}">
+                                            <Grid Width="13" Height="13">
+                                                <Border Width="8" Height="8" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" BorderThickness="1.5" />
+                                                <Border Width="8" Height="8" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            </Grid>
+                                        </Button>
+                                        <Button Style="{StaticResource PanelIconButton}" Command="{Binding SwapColorsCommand}" ToolTip="{DynamicResource Color.SwapTip}">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;" FontSize="12" />
+                                        </Button>
+                                    </StackPanel>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1">
+                                    <DockPanel>
+                                        <TextBlock Text="#" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" Opacity="0.7" />
+                                        <TextBox x:Name="HexBox" Text="{Binding ActiveHexText, Mode=OneWay}" FontSize="13" Padding="6,3" MinHeight="0" MaxLength="7"
+                                                 KeyDown="OnHexKey" LostKeyboardFocus="OnHexLost" FontFamily="Consolas" />
+                                    </DockPanel>
+                                    <DockPanel Margin="0,10,0,0" Height="62">
+                                        <!-- None, White, Black beside the spectrum -->
+                                        <StackPanel DockPanel.Dock="Left" Margin="0,0,4,0">
+                                            <Button Click="OnMiniNone" Template="{StaticResource BareButton}" Cursor="Hand" ToolTip="{DynamicResource Color.None}">
+                                                <Grid Width="14" Height="20"><Border Background="White" BorderBrush="#80808080" BorderThickness="1" /><Line X1="13" Y1="1" X2="1" Y2="19" Stroke="#E53935" StrokeThickness="1.4" /></Grid>
+                                            </Button>
+                                            <Button Click="OnMiniWhite" Template="{StaticResource BareButton}" Cursor="Hand"><Border Width="14" Height="20" Margin="0,1,0,0" Background="White" BorderBrush="#80808080" BorderThickness="1" /></Button>
+                                            <Button Click="OnMiniBlack" Template="{StaticResource BareButton}" Cursor="Hand"><Border Width="14" Height="20" Margin="0,1,0,0" Background="Black" BorderBrush="#80808080" BorderThickness="1" /></Button>
+                                        </StackPanel>
+                                        <Image x:Name="Spectrum" Stretch="Fill" Cursor="Cross" MouseLeftButtonDown="OnSpectrumDown" MouseMove="OnSpectrumMove" MouseLeftButtonUp="OnSpectrumUp" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Grid>
+                        </DockPanel>
                     </Border>
 
                     <!-- ============ Layers | Artboards (like Illustrator); the shortcuts are in Settings ============ -->

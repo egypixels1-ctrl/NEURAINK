@@ -212,6 +212,7 @@ public sealed partial class AnnotateViewModel
     /// </summary>
     private void AssignPieces()
     {
+        if (IsDesign) return;   // Design Mode: pieces are drawings of their own, not letters
         foreach (var family in Ann.Segments.Where(x => x.Kind == "stroke" && x.CutFrom != 0).GroupBy(x => x.CutFrom))
         {
             var list = family.OrderBy(x => x.CutPos).ToList();

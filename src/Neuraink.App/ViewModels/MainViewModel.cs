@@ -78,12 +78,13 @@ public sealed partial class MainViewModel : ObservableObject
     /// A new white artboard to write on directly: its picture is a white page of the chosen size; its letters are
     /// handwritten training data (origin "artboard").
     /// </summary>
-    public LibraryItem? NewArtboard(string text, int width, int height)
+    public LibraryItem? NewArtboard(string text, int width, int height, bool design = false, string? background = null)
     {
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return null; }
-        var a = new Artboard { Id = Artboards.NextId(), Text = text.Trim(), Width = width, Height = height };
+        var a = new Artboard { Id = Artboards.NextId(), Text = text.Trim(), Width = width, Height = height, Design = design, Background = design ? background ?? "white" : null };
         Directory.CreateDirectory(Artboards.Folder);
-        Services.PaperWriter.WhitePng(Artboards.PngPath(a.Id), width, height);
+        if (design) Services.PaperWriter.PagePng(Artboards.PngPath(a.Id), width, height, a.Background);
+        else Services.PaperWriter.WhitePng(Artboards.PngPath(a.Id), width, height);
         Artboards.Save(a);
         LibraryPage.Reload();
         return Artboards.ToItem(a);
@@ -93,7 +94,7 @@ public sealed partial class MainViewModel : ObservableObject
     public LibraryItem? DuplicateArtboard(int id)
     {
         if (Artboards.Get(id) is not { } a) return null;
-        if (NewArtboard(a.Text, a.Width, a.Height) is not { } item || Artboards.Get(item.Id) is not { } b) return null;
+        if (NewArtboard(a.Text, a.Width, a.Height, a.Design, a.Background) is not { } item || Artboards.Get(item.Id) is not { } b) return null;
         b.Pictures = a.Pictures.Select(p => p.Copy()).ToList();
         b.RefOpacity = a.RefOpacity;
         Artboards.Save(b);
@@ -121,6 +122,10 @@ public sealed partial class MainViewModel : ObservableObject
     public DashboardViewModel Dashboard { get; }
     public LibraryViewModel LibraryPage { get; }
     public AnnotateViewModel Annotate { get; }
+    /// <summary>Design Mode: the same studio for one's own documents (File ▸ New Document), apart from the training.</summary>
+    public AnnotateViewModel Design { get; }
+    /// <summary>The studio shown (Knowledge Studio, or Design Mode); Knowledge Studio when neither is.</summary>
+    public AnnotateViewModel Studio => CurrentPage == Design ? Design : Annotate;
     public LettersViewModel LettersPage { get; }
     public MarksViewModel TashkeelPage { get; }
     public MarksViewModel OrnamentsPage { get; }
@@ -156,6 +161,7 @@ public sealed partial class MainViewModel : ObservableObject
         Dashboard = new DashboardViewModel(this);
         LibraryPage = new LibraryViewModel(this);
         Annotate = new AnnotateViewModel(this);
+        Design = new AnnotateViewModel(this, design: true);
         LettersPage = new LettersViewModel(this);
         TashkeelPage = new MarksViewModel(this, "diacritic");
         OrnamentsPage = new MarksViewModel(this, "ornament");
@@ -164,6 +170,7 @@ public sealed partial class MainViewModel : ObservableObject
         // the top bar: Knowledge Studio right after the Dashboard; the Letter Library is a page of the Library now
         Nav.Add(new NavItem { Key = "Nav.Dashboard", Glyph = "\uE9D2", Page = () => Dashboard, IsFirst = true });
         Nav.Add(new NavItem { Key = "Nav.Annotate", Glyph = "\uE70F", IconKey = "BrainGeometry", Page = () => Annotate });
+        Nav.Add(new NavItem { Key = "Nav.Design", Glyph = "\uE790", Page = () => Design });
         Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = SectionPage });
         Nav.Add(new NavItem { Key = "Nav.Compose", Glyph = "\uE945", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Nav.Train", Glyph = "\uE99A", Page = () => null, IsSoon = true });
@@ -252,7 +259,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var n in Nav) n.IsSelected = n == value;
         var page = value.Page();
         RefreshPage(page);
-        if (page == Annotate && Annotate.Item == null && Annotate.Tabs.Count == 0 && !Annotate.NoTabs) Annotate.RestoreTabs();
+        if (page is AnnotateViewModel studio && studio.Item == null && studio.Tabs.Count == 0 && !studio.NoTabs) studio.RestoreTabs();
         CurrentPage = page;
     }
 
@@ -264,7 +271,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>Knowledge Studio keeps its own margins; the other pages stand a little further from the window's edge.</summary>
-    public bool IsStudio => CurrentPage == Annotate;
+    public bool IsStudio => CurrentPage is AnnotateViewModel;
     partial void OnCurrentPageChanged(object? value) => OnPropertyChanged(nameof(IsStudio));
 
     /// <summary>A page name clicked in the top bar (Library: always its Pieces).</summary>
@@ -322,7 +329,13 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileNew() { Go(Annotate); Annotate.NewArtboardCommand.Execute(null); }
+    private void FileNew()
+    {
+        if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
+        if (Views.NewDocumentWindow.Ask(this) is not { } r) return;
+        Go(Design);
+        Design.NewDocument(r.Name, r.Width, r.Height, r.Background);
+    }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void FileOpen()
@@ -349,22 +362,28 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (!System.IO.File.Exists(path)) { Dialogs.Error(Loc.F("File.Missing", path)); return; }
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
-        if (PieceImporter.IsPicture(path)) { Go(Annotate); Annotate.OpenPictureAsArtboard(path); return; }
-        if (DocumentFiles.ReadAi(path) is { } pkg) { Go(Annotate); if (Annotate.OpenPackage(pkg, path)) return; }
+        // a picture opens in the studio shown; a document of Design Mode opens there again
+        if (PieceImporter.IsPicture(path)) { var st = Studio; Go(st); st.OpenPictureAsArtboard(path); return; }
+        if (DocumentFiles.ReadAi(path) is { } pkg)
+        {
+            var to = pkg.Design ? Design : Annotate;
+            Go(to);
+            if (to.OpenPackage(pkg, path)) return;
+        }
         if (Dialogs.Confirm(Loc.F("File.NotNeuraink", System.IO.Path.GetFileName(path)))) Shell.Open(path);
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileSave() { if (CurrentPage == Annotate) Annotate.SaveDocument(); else Annotate.ShowToast(Loc.T("File.NothingOpen")); }
+    private void FileSave() { if (CurrentPage is AnnotateViewModel st) st.SaveDocument(); else Annotate.ShowToast(Loc.T("File.NothingOpen")); }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileSaveAs() { Go(Annotate); Annotate.SaveDocumentAs(); }
+    private void FileSaveAs() { var st = Studio; Go(st); st.SaveDocumentAs(); }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FilePlace() { Go(Annotate); Annotate.AddReferenceCommand.Execute(null); }
+    private void FilePlace() { var st = Studio; Go(st); st.AddReferenceCommand.Execute(null); }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileExport(string? format) { Go(Annotate); Annotate.Export(format); }
+    private void FileExport(string? format) { var st = Studio; Go(st); st.Export(format); }
 
     /// <summary>File ▸ PNG size: ×1, ×2 or ×4 for File ▸ Export.</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
@@ -381,10 +400,15 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>File ▸ Change style…: the piece of the artboard in front moves to another style folder of the library.</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileChangeStyle() { Go(Annotate); Annotate.ChangeStyleCommand.Execute(null); }
+    private void FileChangeStyle()
+    {
+        if (CurrentPage == Design) { Design.ShowToast(Loc.T("Style.OnlyArtboards")); return; }
+        Go(Annotate);
+        Annotate.ChangeStyleCommand.Execute(null);
+    }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
-    private void FileClose() { if (CurrentPage == Annotate) Annotate.CloseTab(null); }
+    private void FileClose() { if (CurrentPage is AnnotateViewModel st) st.CloseTab(null); }
 
     public void Go(object page)
     {
@@ -679,7 +703,7 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>The window is closing: unsaved tabs are asked about. False = stay open.</summary>
-    public bool ConfirmClose() => Annotate.ConfirmClose();
+    public bool ConfirmClose() => Annotate.ConfirmClose() && Design.ConfirmClose();
 
     /// <summary>
     /// Settings / Dashboard: pick the NEURAINK Database folder. A folder that is not a complete database is completed

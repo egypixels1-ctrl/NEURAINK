@@ -23,6 +23,12 @@ public sealed class Artboard
     [JsonPropertyName("style")] public string? Style { get; set; }
     /// <summary>Its file name in that style folder (without .ai): the text, or "text (2)" when the name was taken.</summary>
     [JsonPropertyName("library_name")] public string? LibraryName { get; set; }
+    /// <summary>A document of Design Mode (File ▸ New Document): not training data, not in the library; saved as a .ai where the user chooses.</summary>
+    [JsonPropertyName("design")] public bool Design { get; set; }
+    /// <summary>Design Mode: the page's colour — "white", "black", "transparent" or #RRGGBB.</summary>
+    [JsonPropertyName("background")] public string? Background { get; set; }
+    /// <summary>Design Mode: the .ai file it was saved to (Ctrl+S writes it again).</summary>
+    [JsonPropertyName("document")] public string? DocumentPath { get; set; }
 }
 
 /// <summary>A reference picture placed on an artboard: where, how big, and its state in the Layers panel.</summary>
@@ -53,6 +59,9 @@ public sealed class NeurainkPackage
     [JsonPropertyName("width")] public int Width { get; set; } = 2000;
     [JsonPropertyName("height")] public int Height { get; set; } = 2000;
     [JsonPropertyName("ref_opacity")] public double RefOpacity { get; set; } = 0.35;
+    /// <summary>A Design Mode document (it opens there again), and its page colour.</summary>
+    [JsonPropertyName("design")] public bool Design { get; set; }
+    [JsonPropertyName("background")] public string? Background { get; set; }
     [JsonPropertyName("annotation")] public Annotation? Annotation { get; set; }
     [JsonPropertyName("pictures")] public List<PackagePicture> Pictures { get; set; } = [];
 }

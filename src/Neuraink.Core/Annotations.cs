@@ -91,6 +91,11 @@ public sealed class Segment
     /// <summary>How opaque the drawing shows (the Opacity of the studio's bar, like Illustrator's); null = fully. Display and
     /// exported files only: the letters the model learns from are always solid.</summary>
     [JsonPropertyName("opacity")] public double? Opacity { get; set; }
+    /// <summary>Design Mode: the fill (#RRGGBB, or "none"); null = black. The training data is always black.</summary>
+    [JsonPropertyName("fill")] public string? Fill { get; set; }
+    /// <summary>Design Mode: the stroke round the outline (#RRGGBB); null = none; its weight in points.</summary>
+    [JsonPropertyName("stroke_color")] public string? StrokeColor { get; set; }
+    [JsonPropertyName("stroke_width")] public double? StrokeWidth { get; set; }
     /// <summary>A closed shape drawn with a Shape tool (rectangle, rounded, ellipse, polygon, star): its curves (<see cref="Fit"/>)
     /// close on themselves and the inside is filled, instead of the nib running along them. Null for a brush stroke.</summary>
     [JsonPropertyName("shape")] public string? Shape { get; set; }

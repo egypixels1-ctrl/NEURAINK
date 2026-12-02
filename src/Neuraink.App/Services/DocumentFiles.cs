@@ -80,10 +80,12 @@ public static class DocumentFiles
     public sealed record Picture(byte[] Jpeg, int PixelWidth, int PixelHeight, Rect At, double Opacity = 1);
 
     /// <summary>A drawing as it is written: its filled outline and how opaque it shows.</summary>
-    public sealed record Shape(Geometry Outline, double Opacity = 1, Color? Fill = null)
+    public sealed record Shape(Geometry Outline, double Opacity = 1, Color? Fill = null, Color? Stroke = null, double StrokeWidth = 0, bool NoFill = false)
     {
         /// <summary>Its colour: black (the calligraphy), or the colour of its letter when a picked part is exported.</summary>
         public Color Ink => Fill ?? Colors.Black;
+        /// <summary>Design Mode: a line round the outline (its weight in pixels).</summary>
+        public bool HasStroke => Stroke != null && StrokeWidth > 0;
     }
 
     private static string Gs(double o) => "GS" + ((int)Math.Round(Math.Clamp(o, 0, 1) * 1000)).ToString(CultureInfo.InvariantCulture);
@@ -93,10 +95,12 @@ public static class DocumentFiles
     /// filled shape, each with its own opacity — with the NEURAINK data embedded in it (an attached file "neuraink.json",
     /// compressed). Without <paramref name="data"/> it is a plain PDF (File ▸ Export).
     /// </summary>
-    public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data)
+    public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data, Color? page = null)
     {
         var c = new StringBuilder();
-        c.Append("1 1 1 rg 0 0 ").Append(F(width * K)).Append(' ').Append(F(height * K)).Append(" re f\n");
+        // the page (white; a Design Mode document its own colour, or none when transparent)
+        var pc = data?.Design == true ? page : page ?? Colors.White;
+        if (pc is { } pg0) c.Append(F(pg0.R / 255.0)).Append(' ').Append(F(pg0.G / 255.0)).Append(' ').Append(F(pg0.B / 255.0)).Append(" rg 0 0 ").Append(F(width * K)).Append(' ').Append(F(height * K)).Append(" re f\n");
         var states = new SortedSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < pictures.Count; i++)
         {
@@ -113,8 +117,15 @@ public static class DocumentFiles
             if (faded) { var gs = Gs(shape.Opacity); states.Add(gs); c.Append("q /").Append(gs).Append(" gs\n"); }
             var ink = shape.Ink;
             c.Append(F(ink.R / 255.0)).Append(' ').Append(F(ink.G / 255.0)).Append(' ').Append(F(ink.B / 255.0)).Append(" rg\n");
+            if (shape.HasStroke)
+            {
+                var sc = shape.Stroke!.Value;
+                c.Append(F(sc.R / 255.0)).Append(' ').Append(F(sc.G / 255.0)).Append(' ').Append(F(sc.B / 255.0)).Append(" RG ")
+                 .Append(F(shape.StrokeWidth * K)).Append(" w 1 j\n");
+            }
             AppendPdfPath(c, shape.Outline, height);
-            c.Append(pg.FillRule == FillRule.EvenOdd ? "f*\n" : "f\n");
+            bool odd = pg.FillRule == FillRule.EvenOdd;
+            c.Append(shape.NoFill ? (shape.HasStroke ? "S\n" : "n\n") : shape.HasStroke ? (odd ? "B*\n" : "B\n") : odd ? "f*\n" : "f\n");
             if (faded) c.Append("Q\n");
         }
         var content = Encoding.ASCII.GetBytes(c.ToString());
@@ -230,9 +241,11 @@ public static class DocumentFiles
                 d.Append(op);
                 foreach (var p in pts) d.Append(F(p.X)).Append(',').Append(F(p.Y)).Append(' ');
             }
-            var fade = item.Opacity < 0.999 ? $" fill-opacity=\"{F(Math.Clamp(item.Opacity, 0, 1))}\"" : "";
+            var fade = item.Opacity < 0.999 ? $" opacity=\"{F(Math.Clamp(item.Opacity, 0, 1))}\"" : "";
             var ink = item.Ink;
-            sb.Append($"<path fill=\"#{ink.R:X2}{ink.G:X2}{ink.B:X2}\"{fade} fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
+            var fill = item.NoFill ? "none" : $"#{ink.R:X2}{ink.G:X2}{ink.B:X2}";
+            var line = item.HasStroke ? $" stroke=\"#{item.Stroke!.Value.R:X2}{item.Stroke.Value.G:X2}{item.Stroke.Value.B:X2}\" stroke-width=\"{F(item.StrokeWidth)}\" stroke-linejoin=\"round\"" : "";
+            sb.Append($"<path fill=\"{fill}\"{line}{fade} fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
         }
         sb.Append("</svg>\n");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
@@ -253,7 +266,8 @@ public static class DocumentFiles
             {
                 bool faded = g.Opacity < 0.999;
                 if (faded) dc.PushOpacity(Math.Clamp(g.Opacity, 0, 1));
-                dc.DrawGeometry(g.Fill is { } f ? new SolidColorBrush(f) : Brushes.Black, null, g.Outline);
+                dc.DrawGeometry(g.NoFill ? null : g.Fill is { } f ? new SolidColorBrush(f) : Brushes.Black,
+                    g.HasStroke ? new Pen(new SolidColorBrush(g.Stroke!.Value), g.StrokeWidth) { LineJoin = PenLineJoin.Round } : null, g.Outline);
                 if (faded) dc.Pop();
             }
             dc.Pop();

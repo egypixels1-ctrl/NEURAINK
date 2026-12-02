@@ -18,6 +18,22 @@ public sealed class AppSettings
 
     /// <summary>Accent colour: "auto" (Windows accent) or #RRGGBB. NEURAINK violet by default.</summary>
     public string Accent { get; set; } = "#7C5CFF";
+
+    // ---- Design Mode
+    /// <summary>The documents open in Design Mode, and the one in front.</summary>
+    public List<int> DesignTabs { get; set; } = [];
+    public int DesignActiveTab { get; set; }
+    /// <summary>Fill and stroke for what is drawn next (#RRGGBB or "none"), the stroke's weight (pt), which square is in front.</summary>
+    public string DesignFill { get; set; } = "#000000";
+    public string DesignStroke { get; set; } = "none";
+    public double DesignStrokeWidth { get; set; } = 1;
+    public bool DesignStrokeActive { get; set; }
+    /// <summary>The Swatches panel: the user's colours (after None, White, Black), and shown as a list instead of a grid.</summary>
+    public List<string> Swatches { get; set; } = ["#C00000", "#E8B84A", "#1F4E79", "#385723", "#7C5CFF"];
+    public bool SwatchesAsList { get; set; }
+    /// <summary>New Document: sizes saved as presets, and the last sizes made.</summary>
+    public List<DocPreset> DocPresets { get; set; } = [];
+    public List<DocPreset> RecentDocs { get; set; } = [];
     /// <summary>Last picked accent colours (newest first, up to 6).</summary>
     public List<string> RecentAccents { get; set; } = [];
     /// <summary>Last colours picked in the colour window (newest first).</summary>
@@ -130,4 +146,13 @@ public static class SettingsStore
         File.WriteAllText(tmp, JsonSerializer.Serialize(settings, Json));
         File.Move(tmp, FilePath, overwrite: true);
     }
+}
+
+/// <summary>A size of New Document (Illustrator's presets): its name, width and height in its unit (px, pt, mm, cm, in).</summary>
+public sealed class DocPreset
+{
+    public string Name { get; set; } = "";
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public string Unit { get; set; } = "px";
 }

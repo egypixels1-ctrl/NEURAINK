@@ -20,13 +20,21 @@ public partial class AnnotateView : UserControl
         InitializeComponent();
         Loaded += OnLoaded;
         // pictures dragged from the Desktop onto the canvas (a .ai opens)
+        Spectrum.Source = MakeSpectrum();
         Scroller.AllowDrop = true;
         Scroller.DragEnter += OnFileDragOver;
         Scroller.DragOver += OnFileDragOver;
         Scroller.DragLeave += (_, _) => { if (_fileDrag) { _fileDrag = false; DrawLive(); } };
         Scroller.Drop += OnFileDrop;
         Unloaded += (_, _) => { if (_vm?.CurrentTab is { } t) OnSavingView(t); Attach(null); };
-        DataContextChanged += (_, _) => { if (IsLoaded) Attach(DataContext as AnnotateViewModel); };
+        // Knowledge Studio ⇄ Design Mode: the same view shows the other studio (its tabs, its zoom)
+        DataContextChanged += (_, _) =>
+        {
+            if (!IsLoaded) return;
+            if (_vm?.CurrentTab is { } was) OnSavingView(was);
+            Attach(DataContext as AnnotateViewModel);
+            OnOpened();
+        };
         // the keys are taken from the whole window while the studio is shown: the tool shortcuts (V, P, B, C, K …) work
         // wherever the focus is (a button of the panel, the menu), except while typing in a text box
         Loaded += (_, _) =>
@@ -57,7 +65,11 @@ public partial class AnnotateView : UserControl
 
     private void Attach(AnnotateViewModel? vm)
     {
-        if (_vm != null) { _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed; _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; }
+        if (_vm != null)
+        {
+            _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
+            _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
+        }
         _vm = vm;
         if (_vm != null)
         {
@@ -71,6 +83,11 @@ public partial class AnnotateView : UserControl
             _vm.PropertyChanged += OnVmChanged;
             _vm.PicturesChanged += UpdateReference;
             _vm.AskName = (title, value) => TextPromptWindow.Ask(title, "", value);
+            _vm.PickColorDialog = initial =>
+            {
+                var w = new ColorPickerWindow(initial) { Owner = Window.GetWindow(this) };
+                return w.ShowDialog() == true ? w.Selected : null;
+            };
             _vm.LocateRow += OnLocateRow;
             UpdateShapeIcon();
             UpdateReference();
@@ -303,6 +320,7 @@ public partial class AnnotateView : UserControl
         if (_xDown && _vm != null)
         {
             // X + wheel: the brush size (bigger steps on big brushes)
+            _xWheel = true;
             double sz = _vm.BrushSize, step = sz >= 40 ? 4 : sz >= 20 ? 2 : 1;
             _vm.BrushSize = Math.Clamp(sz + (e.Delta > 0 ? step : -step), 1, 400);
             Flash($"{_vm.BrushSize:0} px", e.GetPosition(Overlay));
@@ -338,7 +356,7 @@ public partial class AnnotateView : UserControl
         t.Start();
     }
 
-    private bool _xDown;
+    private bool _xDown, _xWheel;
 
     /// <summary>Ctrl+Z gave the brush back as it was: what changed shows by the mouse.</summary>
     private void OnBrushReverted(string what)
@@ -602,7 +620,7 @@ public partial class AnnotateView : UserControl
         {
             _rightPending = null;
             e.Handled = true;
-            var targets = _vm.TargetsAt(rp, 4 / _zoom);
+            var targets = _vm.IsDesign ? new List<Segment>() : _vm.TargetsAt(rp, 4 / _zoom);
             if (targets.Count > 0) ShowLetterMenu(targets);
             else _vm.StepLetter((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
             return;
@@ -1198,7 +1216,11 @@ public partial class AnnotateView : UserControl
             case Key.V when ctrl: _vm.Paste("center", ViewCenter()); break;
             case Key.F when ctrl: _vm.Paste("front", null); break;
             case Key.B when ctrl: _vm.Paste("back", null); break;
-            case Key.X: _xDown = true; break;
+            // Design Mode: Shift+X swaps the fill and stroke colours; X alone (let go without the wheel) brings the other square in front
+            case Key.X when shift && _vm.IsDesign: _vm.SwapColors(); break;
+            case Key.X: if (!_xDown) _xWheel = false; _xDown = true; break;
+            case Key.D when !ctrl && _vm.IsDesign: _vm.DefaultColors(); break;
+            case Key.Oem2 or Key.Divide when !ctrl && _vm.IsDesign: _vm.NoneColor(); break;
             case Key.Left or Key.Right or Key.Up or Key.Down when _vm.IsSelectMode && _vm.HasSelection:
             {
                 // the step of Settings (Shift: ten times); a run of presses is drawn smoothly and undone at once
@@ -1218,7 +1240,7 @@ public partial class AnnotateView : UserControl
             case Key.Escape: _vm.CancelDrawing(); break;
             case Key.Tab when ctrl: _vm.CycleTab((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1); break;
             case Key.W when ctrl: _vm.CloseTab(null); break;
-            case Key.Tab: _vm.SkipStep(); break;
+            case Key.Tab when _vm.IsKnowledge: _vm.SkipStep(); break;
             case Key.Delete:
                 if (!(_vm.IsSelectMode ? _vm.DeleteSelection() : _vm.IsCurvatureMode && _vm.CurvPoint >= 0 ? _vm.DeleteCurvPoint() : _vm.DeleteSelectedStroke())) return;
                 break;
@@ -1233,15 +1255,16 @@ public partial class AnnotateView : UserControl
             case Key.OemMinus or Key.Subtract when ctrl: ZoomAt(_zoom / 1.25, MouseInView()); break;
             case Key.D0 or Key.NumPad0 when ctrl: Fit(); break;
             case Key.S when ctrl: _vm.SaveInPlace(); break;
-            case Key.S when !ctrl: _vm.Save(); break;
-            case Key.D1 or Key.NumPad1: _vm.SetToolByKey(1); break;
-            case Key.D2 or Key.NumPad2: _vm.SetToolByKey(2); break;
-            case Key.D3 or Key.NumPad3: _vm.SetToolByKey(3); break;
-            case Key.D4 or Key.NumPad4: _vm.SetToolByKey(4); break;
-            case Key.D5 or Key.NumPad5: _vm.SetToolByKey(5); break;
+            // the keys of segmentation are Knowledge Studio's only (Design Mode has no letters)
+            case Key.S when !ctrl && _vm.IsKnowledge: _vm.Save(); break;
+            case Key.D1 or Key.NumPad1 when _vm.IsKnowledge: _vm.SetToolByKey(1); break;
+            case Key.D2 or Key.NumPad2 when _vm.IsKnowledge: _vm.SetToolByKey(2); break;
+            case Key.D3 or Key.NumPad3 when _vm.IsKnowledge: _vm.SetToolByKey(3); break;
+            case Key.D4 or Key.NumPad4 when _vm.IsKnowledge: _vm.SetToolByKey(4); break;
+            case Key.D5 or Key.NumPad5 when _vm.IsKnowledge: _vm.SetToolByKey(5); break;
             case Key.D6 or Key.NumPad6: _vm.SetToolByKey(6); break;
-            case Key.D7 or Key.NumPad7: _vm.SetToolByKey(7); break;
-            case Key.D8 or Key.NumPad8: _vm.SetToolByKey(8); break;
+            case Key.D7 or Key.NumPad7 when _vm.IsKnowledge: _vm.SetToolByKey(7); break;
+            case Key.D8 or Key.NumPad8 when _vm.IsKnowledge: _vm.SetToolByKey(8); break;
             default: return;
         }
         e.Handled = true;
@@ -1302,7 +1325,13 @@ public partial class AnnotateView : UserControl
         if (e.Key is Key.LeftCtrl or Key.RightCtrl) _vm?.EndCtrlBrush();
         if (_shapeFrom != null) Dispatcher.BeginInvoke(DrawLive, System.Windows.Threading.DispatcherPriority.Input);
         if ((e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftAlt or Key.RightAlt && _vm?.IsSelectMode == true && _mouse is { } am) UpdateSelectCursor(am);
-        if (e.Key == Key.X) { _xDown = false; e.Handled = true; return; }
+        if (e.Key == Key.X)
+        {
+            if (_xDown && !_xWheel && _vm?.IsDesign == true && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) _vm.SwapActive();
+            _xDown = false;
+            e.Handled = true;
+            return;
+        }
         if (e.Key != Key.Space) return;
         _space = false;
         if (!_panning) SetHand(false);
@@ -1355,6 +1384,16 @@ public partial class AnnotateView : UserControl
         // brush strokes: the letter traced with the calligraphic nib, in its colour
         foreach (var s in _vm.DrawOrder().Where(x => x.Stroke is { Count: > 0 } && x.Brush != null && !_vm.IsHidden(x)))
         {
+            if (_vm.IsDesign)
+            {
+                // Design Mode: the drawing's own fill and stroke (Swatches & Color)
+                double fade = Math.Clamp(s.Brush!.Opacity, 0.05, 1) * Math.Clamp(s.Opacity ?? 1, 0, 1);
+                var path = new Shapes.Path { Data = StrokeGeometry.ForSegment(s), IsHitTestVisible = false, Opacity = fade, StrokeLineJoin = PenLineJoin.Round };
+                if (_vm.FillOf(s) is { } fc) path.Fill = new SolidColorBrush(fc);
+                if (_vm.StrokeOf(s) is { } sc) { path.Stroke = new SolidColorBrush(sc); path.StrokeThickness = _vm.StrokePxOf(s); }
+                Overlay.Children.Add(path);
+                continue;
+            }
             var c = _vm.ColorOf(s);
             Overlay.Children.Add(new Shapes.Path
             {
@@ -2053,5 +2092,135 @@ public partial class AnnotateView : UserControl
         }
         if (MainViewModel.Current is { } main) foreach (var d in docs) main.OpenDocument(d);
         Focus();
+    }
+
+    // ------------------------------------------------------------------ Design Mode: Fill / Stroke, Swatches & Color
+    private void OnSwatchPopupPick(object sender, RoutedEventArgs e)
+    {
+        FillArrow.IsChecked = false;
+        StrokeArrow.IsChecked = false;
+    }
+
+    /// <summary>The stroke weight's arrows: Illustrator's steps (by 1 pt; below 1 pt by 0.25).</summary>
+    private void OnStrokeUp(object sender, RoutedEventArgs e) { if (_vm != null) _vm.StrokeWidth = _vm.StrokeWidth < 1 ? _vm.StrokeWidth + 0.25 : Math.Floor(_vm.StrokeWidth) + 1; }
+    private void OnStrokeDown(object sender, RoutedEventArgs e) { if (_vm != null) _vm.StrokeWidth = _vm.StrokeWidth <= 1 ? Math.Max(0, _vm.StrokeWidth - 0.25) : Math.Ceiling(_vm.StrokeWidth) - 1; }
+
+    private void OnStrokeWeightKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || _vm == null) return;
+        _vm.StrokeWidthText = StrokeWeightBox.Text;
+        e.Handled = true;
+        Focus();
+    }
+
+    private void OnStrokeWeightPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (_vm == null || StrokeWeightBox.SelectedItem is not string w) return;
+        _vm.StrokeWidthText = w;
+        StrokeWeightBox.SelectedIndex = -1;
+        StrokeWeightBox.Text = _vm.StrokeWidthText;
+        Focus();
+    }
+
+    private void OnColorTab(object sender, RoutedEventArgs e)
+    {
+        if (SwatchesPane == null || ColorPane == null) return;
+        bool sw = SwatchesTab.IsChecked == true;
+        SwatchesPane.Visibility = sw ? Visibility.Visible : Visibility.Collapsed;
+        ColorPane.Visibility = sw ? Visibility.Collapsed : Visibility.Visible;
+        SwatchViewButton.Visibility = SwatchesPane.Visibility;
+    }
+
+    private void OnFillSquareDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null) return;
+        if (e.ClickCount >= 2) _vm.EditColorCommand.Execute("fill"); else _vm.StrokeActive = false;
+        e.Handled = true;
+    }
+
+    private void OnStrokeSquareDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null) return;
+        if (e.ClickCount >= 2) _vm.EditColorCommand.Execute("stroke"); else _vm.StrokeActive = true;
+        e.Handled = true;
+    }
+
+    private void OnHexKey(object sender, KeyEventArgs e)
+    {
+        if (_vm == null) return;
+        if (e.Key == Key.Enter) { _vm.SetActiveHexText(HexBox.Text); e.Handled = true; Focus(); }
+        else if (e.Key == Key.Escape) { HexBox.Text = _vm.ActiveHexText; e.Handled = true; Focus(); }
+    }
+
+    private void OnHexLost(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (_vm != null && HexBox.Text.Trim().TrimStart('#') != _vm.ActiveHexText && HexBox.Text.Trim().Length > 0) _vm.SetActiveHexText(HexBox.Text);
+    }
+
+    private void OnMiniNone(object sender, RoutedEventArgs e) => _vm?.SetActiveColor(AnnotateViewModel.None);
+    private void OnMiniWhite(object sender, RoutedEventArgs e) => _vm?.SetActiveColor("#FFFFFF");
+    private void OnMiniBlack(object sender, RoutedEventArgs e) => _vm?.SetActiveColor("#000000");
+
+    // the spectrum: hue across, white at the top, the pure colour in the middle, black at the bottom
+    private const int SpecW = 360, SpecH = 100;
+
+    private static System.Windows.Media.Imaging.BitmapSource MakeSpectrum()
+    {
+        var px = new byte[SpecW * SpecH * 4];
+        for (int y = 0; y < SpecH; y++)
+            for (int x = 0; x < SpecW; x++)
+            {
+                var c = SpectrumColor(x / (double)(SpecW - 1), y / (double)(SpecH - 1));
+                int i = (y * SpecW + x) * 4;
+                px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R; px[i + 3] = 255;
+            }
+        var bmp = System.Windows.Media.Imaging.BitmapSource.Create(SpecW, SpecH, 96, 96, PixelFormats.Bgra32, null, px, SpecW * 4);
+        bmp.Freeze();
+        return bmp;
+    }
+
+    private static Color SpectrumColor(double fx, double fy)
+    {
+        double h = Math.Clamp(fx, 0, 1) * 360, k = Math.Clamp(fy, 0, 1);
+        double r, g, b;
+        double hp = h / 60, xx = 1 - Math.Abs(hp % 2 - 1);
+        if (hp < 1) (r, g, b) = (1d, xx, 0d);
+        else if (hp < 2) (r, g, b) = (xx, 1d, 0d);
+        else if (hp < 3) (r, g, b) = (0d, 1d, xx);
+        else if (hp < 4) (r, g, b) = (0d, xx, 1d);
+        else if (hp < 5) (r, g, b) = (xx, 0d, 1d);
+        else (r, g, b) = (1d, 0d, xx);
+        if (k < 0.5) { double t = k / 0.5; r = 1 + (r - 1) * t; g = 1 + (g - 1) * t; b = 1 + (b - 1) * t; }
+        else { double t = (k - 0.5) / 0.5; r *= 1 - t; g *= 1 - t; b *= 1 - t; }
+        return Color.FromRgb((byte)Math.Round(r * 255), (byte)Math.Round(g * 255), (byte)Math.Round(b * 255));
+    }
+
+    private void PickSpectrum(MouseEventArgs e)
+    {
+        if (_vm == null || Spectrum.ActualWidth <= 0) return;
+        var p = e.GetPosition(Spectrum);
+        var c = SpectrumColor(p.X / Spectrum.ActualWidth, p.Y / Spectrum.ActualHeight);
+        _vm.SetActiveColor(AnnotateViewModel.HexOf(c));
+    }
+
+    private void OnSpectrumDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null) return;
+        Spectrum.CaptureMouse();
+        _vm.BeginColorDrag();
+        PickSpectrum(e);
+        e.Handled = true;
+    }
+
+    private void OnSpectrumMove(object sender, MouseEventArgs e)
+    {
+        if (Spectrum.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed) PickSpectrum(e);
+    }
+
+    private void OnSpectrumUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!Spectrum.IsMouseCaptured) return;
+        Spectrum.ReleaseMouseCapture();
+        _vm?.EndColorDrag();
     }
 }

@@ -223,6 +223,7 @@ public sealed partial class AnnotateViewModel
     /// <summary>The field follows what is picked (called whenever the picture is drawn: it only changes what differs).</summary>
     public void UpdateOpacityField()
     {
+        SyncColorsFromSelection();
         if (_opacityLive) return;
         var (segs, pics, piece) = OpacityTargets();
         var values = segs.Select(s => s.Opacity ?? 1).Concat(pics.Select(PictureOpacityOf)).ToList();

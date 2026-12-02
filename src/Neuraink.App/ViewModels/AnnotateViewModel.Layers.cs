@@ -463,7 +463,7 @@ public sealed partial class AnnotateViewModel
     public void RefreshArtboards()
     {
         ArtboardRows.Clear();
-        foreach (var b in _main.Artboards.All())
+        foreach (var b in _main.Artboards.All().Where(a => a.Design == IsDesign))
         {
             Geometry? thumb = null;
             try

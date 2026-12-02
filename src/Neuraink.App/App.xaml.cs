@@ -403,6 +403,46 @@ public partial class App : Application
                     vm.LibraryPage.CurrentDir = LibraryFolders.DefaultFolder;
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "design-mode":
+                // Design Mode: a new document, a rectangle filled red with a blue 6 pt stroke, an ellipse with no fill; the
+                // Swatches & Color panel; saved as .ai and opened again in Design Mode, its colours kept
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Poster", 1200, 900, "white");
+                    Check(d.IsDesign && d.Item is { IsArtboard: true } && d.Chips.Count == 0, "design-mode: the new document did not open in Design Mode");
+                    Check(vm.Artboards.Get(d.Item?.Id ?? 0)?.Design == true, "design-mode: the document is not marked as a design");
+                    Check(!vm.LibraryPage.Tiles.Any(t => t.Item.Id == d.Item?.Id), "design-mode: the document shows in the library");
+                    double w = 1200, h = 900;
+                    d.DefaultColors();
+                    d.SetColor("#C00000", stroke: false);
+                    d.SetColor("#1F4E79", stroke: true);
+                    d.StrokeWidth = 6;
+                    d.UseShape(ShapeBuilder.Rectangle);
+                    d.AddShape(ShapeBuilder.Rectangle, d.ShapeFit(ShapeBuilder.Rectangle, new Point(w * 0.1, h * 0.15), new Point(w * 0.5, h * 0.6), false, false));
+                    d.ClearSelection();
+                    d.SetColor(AnnotateViewModel.None, stroke: false);
+                    d.SetColor("#E8B84A", stroke: true);
+                    d.UseShape(ShapeBuilder.Ellipse);
+                    d.AddShape(ShapeBuilder.Ellipse, d.ShapeFit(ShapeBuilder.Ellipse, new Point(w * 0.55, h * 0.3), new Point(w * 0.9, h * 0.85), false, false));
+                    var shapes = d.Ann.Segments.Where(x => x.Shape != null).ToList();
+                    Check(shapes.Count == 2 && shapes[0].Fill == "#C00000" && shapes[0].StrokeColor == "#1F4E79" && Math.Abs((shapes[0].StrokeWidth ?? 0) - 6) < 0.01,
+                        "design-mode: the rectangle did not take the fill and stroke");
+                    Check(shapes.Count == 2 && shapes[1].Fill == AnnotateViewModel.None && shapes[1].StrokeColor == "#E8B84A", "design-mode: the ellipse did not take None and its stroke");
+                    // the training never sees it
+                    Check(vm.Annotations.State(d.Item?.Id ?? 0) is not ("done" or "partial"), "design-mode: the document became training data");
+                    var path = Path.Combine(Path.GetTempPath(), "neuraink-design-test.ai");
+                    Check(d.WriteDocument(path) && DocumentFiles.ReadAi(path) is { Design: true } pkg && pkg.Annotation?.Segments.Any(x => x.Fill == "#C00000") == true,
+                        "design-mode: the .ai did not keep the document and its colours");
+                    d.UseSelect();
+                    d.SelectAll();
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "new-document":
+                // File ▸ New Document: the sizes (Print) and the details
+                Dispatcher.BeginInvoke(() => new Views.NewDocumentWindow(vm) { Owner = window }.Show(), DispatcherPriority.ContextIdle);
+                break;
             case "letters-search":
                 // the same header on the Letter library: a letter typed in the search box
                 vm.Go(vm.LettersPage);

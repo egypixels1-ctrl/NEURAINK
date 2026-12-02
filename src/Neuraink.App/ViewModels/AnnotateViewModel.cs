@@ -156,9 +156,14 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private Stack<int> _history = new();
     private bool _settingText;
 
-    public AnnotateViewModel(MainViewModel main)
+    /// <summary>Design Mode (File ▸ New Document): one's own documents — no letters, no segmentation, colours of one's own; never training data.</summary>
+    public bool IsDesign { get; }
+    public bool IsKnowledge => !IsDesign;
+
+    public AnnotateViewModel(MainViewModel main, bool design = false)
     {
         _main = main;
+        IsDesign = design;
         Tools =
         [
             new ToolItem { Key = "letter", Shortcut = "1", Brush = Frozen(ThemeService.AccentColor) },
@@ -172,6 +177,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         ];
         Tools[0].IsActive = true;
         LoadBrushes();
+        if (design) { _tool = "brush"; LoadColors(); }
         LanguageService.Changed += () => { if (Item != null) { RebuildChips(); UpdateHint(); } };
     }
 
@@ -229,7 +235,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         return Color.FromRgb((byte)((r + m) * 255), (byte)((g + m) * 255), (byte)((b + m) * 255));
     }
 
-    public Color ColorOf(Segment s) => s.Kind switch { "exclude" => ExcludeColor, "ornament" => OrnamentColor, "diacritic" => DiacriticColor, _ => ChipColor(s.Chip) };
+    public Color ColorOf(Segment s) => IsDesign ? FillOf(s) ?? StrokeOf(s) ?? Colors.Black : s.Kind switch { "exclude" => ExcludeColor, "ornament" => OrnamentColor, "diacritic" => DiacriticColor, _ => ChipColor(s.Chip) };
 
     // ------------------------------------------------------------------ tabs (like Illustrator documents)
     public ObservableCollection<DocTab> Tabs { get; } = [];
@@ -246,7 +252,11 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     private Stack<Snapshot> _undo = new(), _redo = new();
 
-    private DocTab NewTab(int id) => new() { Id = id, Text = _main.GetItem(id)?.Text ?? "" };
+    private DocTab NewTab(int id) => new()
+    {
+        Id = id, Text = _main.GetItem(id)?.Text ?? "",
+        DocumentPath = IsDesign ? _main.Artboards.Get(id)?.DocumentPath : null,
+    };
 
     /// <summary>The work of the tab in front is kept in it (another tab comes to the front).</summary>
     private void Stash()
@@ -329,8 +339,16 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>The open tabs are remembered (they open again with the program).</summary>
     private void SaveTabs()
     {
-        _main.Settings.OpenTabs = Tabs.Select(t => t.Id).ToList();
-        _main.Settings.ActiveTab = CurrentTab?.Id ?? 0;
+        if (IsDesign)
+        {
+            _main.Settings.DesignTabs = Tabs.Select(t => t.Id).ToList();
+            _main.Settings.DesignActiveTab = CurrentTab?.Id ?? 0;
+        }
+        else
+        {
+            _main.Settings.OpenTabs = Tabs.Select(t => t.Id).ToList();
+            _main.Settings.ActiveTab = CurrentTab?.Id ?? 0;
+        }
         _main.SaveSettings();
     }
 
@@ -338,14 +356,24 @@ public sealed partial class AnnotateViewModel : ObservableObject
     public void RestoreTabs()
     {
         if (Tabs.Count > 0) return;
-        foreach (var id in _main.Settings.OpenTabs.Where(i => _main.GetItem(i) != null).Distinct())
+        // each studio its own documents: the training artboards in Knowledge Studio, the documents in Design Mode
+        var ids = IsDesign ? _main.Settings.DesignTabs : _main.Settings.OpenTabs;
+        foreach (var id in ids.Where(i => _main.GetItem(i) != null && IsMine(i)).Distinct())
             Tabs.Add(NewTab(id));
-        if (Tabs.Count == 0) { OpenNext(0); return; }
-        var front = Tabs.FirstOrDefault(t => t.Id == _main.Settings.ActiveTab) ?? Tabs[0];
+        if (Tabs.Count == 0)
+        {
+            if (IsDesign) { NoTabs = true; return; }
+            OpenNext(0);
+            return;
+        }
+        var front = Tabs.FirstOrDefault(t => t.Id == (IsDesign ? _main.Settings.DesignActiveTab : _main.Settings.ActiveTab)) ?? Tabs[0];
         CurrentTab = front;
         NoTabs = false;
         Load(front.Id, remember: false, keep: false);
     }
+
+    /// <summary>Whether a piece belongs in this studio (a Design Mode document only in Design Mode).</summary>
+    private bool IsMine(int id) => id < ArtboardStore.FirstId ? !IsDesign : (_main.Artboards.Get(id)?.Design ?? false) == IsDesign;
 
     /// <summary>Pieces removed from the library: their tabs close (nothing to save — they are gone).</summary>
     public void Forget(IReadOnlyCollection<int> ids)
@@ -363,8 +391,20 @@ public sealed partial class AnnotateViewModel : ObservableObject
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         if (r == MessageBoxResult.Cancel) return false;
         if (r == MessageBoxResult.Yes)
+        {
+            if (IsDesign)
+            {
+                // each document written to its .ai (asked where, when it has none yet)
+                foreach (var t in dirty)
+                {
+                    Activate(t);
+                    if (!SaveDesign(askPath: false)) return false;
+                }
+                return true;
+            }
             foreach (var t in dirty)
                 if (_main.GetItem(t.Id) is { } item && t.Ann is { Segments.Count: > 0 } ann) SaveWork(item, ann);
+        }
         return true;
     }
 
@@ -380,6 +420,13 @@ public sealed partial class AnnotateViewModel : ObservableObject
     // ------------------------------------------------------------------ open
     public void OpenNext(int after)
     {
+        if (IsDesign)
+        {
+            // Design Mode has no "next piece": the documents open stay
+            NoTabs = Tabs.Count == 0;
+            if (NoTabs) ClearView(nothingLeft: false);
+            return;
+        }
         var others = Tabs.Where(t => t != CurrentTab).Select(t => t.Id).ToHashSet();
         var id = _main.NextToSegment(after, others);
         if (id is { } i) Open(i, remember: after != 0);
@@ -471,7 +518,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         {
             var first = Chips.FirstOrDefault(c => !IsDone(c.Chip.Index));
             Active = first?.Chip.Index ?? 0;
-            Tool = first == null ? "letter" : StepFor(first.Chip.Index);
+            Tool = IsDesign ? "brush" : first == null ? "letter" : StepFor(first.Chip.Index);
         }
         else
         {
@@ -487,9 +534,10 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     private void RebuildChips()
     {
-        var letters = Arabic.Letters(Ann.Text);
         Chips.Clear();
         ChipWords.Clear();
+        if (IsDesign) return;   // a document's name is not letters to segment
+        var letters = Arabic.Letters(Ann.Text);
         int lastWord = 0;
         var words = letters.GroupBy(l => l.Word).ToDictionary(g => g.Key, g => string.Concat(g.Select(x => x.Ch)));
         ChipWord? row = null;
@@ -569,6 +617,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     private void UpdateHint()
     {
+        if (IsDesign) { Hint = ""; return; }   // the guidance is about letters
         var c = ChipAt(Active);
         if (Tool == "exclude") Hint = Loc.T("Hint.exclude");
         else if (Tool == "ornament") Hint = Loc.T("Hint.ornament");
@@ -1251,7 +1300,13 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         var c = ChipAt(Active);
         Segment? made = null;
-        if (Tool == "ornament")
+        if (IsDesign)
+        {
+            // Design Mode: a drawing of one's own, in the fill and stroke of the Swatches & Color panel
+            made = new Segment { Kind = "stroke" };
+            ApplyCurrentColors(made);
+        }
+        else if (Tool == "ornament")
             made = new Segment { Kind = "ornament" };
         else if (Tool == "diacritic" && c != null)   // linguistic tashkeel belongs to its letter
             made = new Segment { Kind = "diacritic", Chip = Active, Letter = c.Ch, Form = Arabic.FormKey(c.Form) };
@@ -1266,7 +1321,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>Right click: the next letter not done yet (Shift + right click: the letter before).</summary>
     public void StepLetter(int dir)
     {
-        if (Item == null || Chips.Count == 0) return;
+        if (IsDesign || Item == null || Chips.Count == 0) return;
         if (dir < 0) { Active = (Active - 1 + Chips.Count) % Chips.Count; Refresh(); ShowLetterToast(); return; }
         for (int k = 1; k <= Chips.Count; k++)
         {
@@ -1511,6 +1566,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     [RelayCommand]
     public void Save()
     {
+        if (IsDesign) { SaveDocument(); return; }
         if (Item == null) return;
         if (Ann.Segments.Count == 0) { ShowToast(Loc.T("Ann.NeedBody")); return; }
         if (!EnsureStyle()) return;   // an artboard: its style first (cancelled: nothing is saved)
@@ -1524,6 +1580,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>Saves the tab in front without moving on (Ctrl+S; closing a tab: "Save"). False when the style window was cancelled.</summary>
     public bool SaveInPlace()
     {
+        if (IsDesign) return SaveDesign(askPath: false);
         if (Item == null || Ann.Segments.Count == 0) { if (CurrentTab != null) CurrentTab.IsDirty = false; return true; }
         if (!EnsureStyle()) return false;
         SaveWork(Item, Ann);
@@ -1564,6 +1621,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
     [RelayCommand]
     private void NewArtboard()
     {
+        // Design Mode: a new document (Knowledge Studio's + makes a training artboard)
+        if (IsDesign) { _main.FileNewCommand.Execute(null); return; }
         if (NewArtboardDialog?.Invoke() is not { } r) return;
         if (_main.NewArtboard(r.Text, r.W, r.H) is { } item)
         {

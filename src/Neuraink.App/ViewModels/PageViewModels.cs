@@ -180,7 +180,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         bool flat = Flat;
         // the artboards not saved into a style yet (handwritten designs) at the top of the style; the rest by folder
         IEnumerable<LibraryItem> items = lib.Items.Where(i => flat ? i.Dir == dir || dir.Length == 0 || i.Dir.StartsWith(dir + "/", StringComparison.Ordinal) : i.Dir == dir);
-        if (dir.Length == 0) items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style)).Select(_main.Artboards.ToItem).Concat(items);
+        if (dir.Length == 0) items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style) && !a.Design).Select(_main.Artboards.ToItem).Concat(items);
         if (q.Length > 0) items = items.Where(i => i.Text.Contains(q, StringComparison.Ordinal) || i.File.Contains(q, StringComparison.OrdinalIgnoreCase));
         if (SingleWord) items = items.Where(i => i.Words == 1);
         if (OnlyAi) items = items.Where(i => i.IsAi);

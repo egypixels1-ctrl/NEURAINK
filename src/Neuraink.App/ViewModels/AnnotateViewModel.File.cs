@@ -13,7 +13,11 @@ public sealed partial class AnnotateViewModel
     /// <summary>The drawings shown (hidden ones are not written, like hidden layers in Illustrator), each as its own shape with its opacity.</summary>
     private List<DocumentFiles.Shape> ShownShapes() =>
         DrawOrder().Where(s => s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
-                   .Select(s => new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
+                   .Select(s => IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
+
+    /// <summary>Design Mode: a drawing with its own fill and stroke (the training never sees these colours).</summary>
+    private DocumentFiles.Shape DesignShape(Segment s) =>
+        new(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1) * Math.Clamp(s.Brush?.Opacity ?? 1, 0.05, 1), FillOf(s), StrokeOf(s), StrokePxOf(s), FillOf(s) == null);
 
     /// <summary>
     /// File ▸ Export with something picked (Ctrl+A …): only the picked drawings, each in the colour of its letter as it shows on
@@ -25,7 +29,7 @@ public sealed partial class AnnotateViewModel
         if (IsSelectMode) picked.UnionWith(Selection);
         else if (SelectedStroke is { } s1) picked.Add(s1);
         return DrawOrder().Where(s => picked.Contains(s) && s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
-                          .Select(s => new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
+                          .Select(s => IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
     }
 
     /// <summary>The pictures shown, for the PDF part of a document (a library piece's own picture under them).</summary>
@@ -50,6 +54,7 @@ public sealed partial class AnnotateViewModel
         {
             Text = Ann.Text, Width = Image?.PixelWidth ?? 2000, Height = Image?.PixelHeight ?? 2000,
             RefOpacity = _board?.RefOpacity ?? 0.35, Annotation = copy,
+            Design = IsDesign, Background = IsDesign ? _board?.Background : null,
         };
         foreach (var p in Pictures)
         {
@@ -69,8 +74,9 @@ public sealed partial class AnnotateViewModel
         if (Item == null || Image == null) return false;
         try
         {
-            DocumentFiles.SaveAi(path, ShownShapes(), ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package());
+            DocumentFiles.SaveAi(path, ShownShapes(), ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor());
             if (CurrentTab != null) CurrentTab.DocumentPath = path;
+            if (IsDesign && _board != null && _board.DocumentPath != path) { _board.DocumentPath = path; SaveBoard(now: true); }
             _main.RememberFile(path);
             ShowToast(Loc.F("File.Saved", Path.GetFileName(path)));
             return true;
@@ -82,6 +88,7 @@ public sealed partial class AnnotateViewModel
     public void SaveDocumentAs()
     {
         if (Item == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
+        if (IsDesign) { SaveDesign(askPath: true); return; }
         var d = new Microsoft.Win32.SaveFileDialog
         {
             Filter = "Adobe Illustrator (*.ai)|*.ai", FileName = DocumentName() + ".ai", DefaultExt = ".ai",
@@ -95,6 +102,7 @@ public sealed partial class AnnotateViewModel
     /// <summary>File ▸ Save: the work saved; a tab that came from (or went to) a .ai document writes it again.</summary>
     public void SaveDocument()
     {
+        if (IsDesign) { SaveDesign(askPath: false); return; }
         if (!SaveInPlace()) return;
         if (CurrentTab?.DocumentPath is { } path) WriteDocument(path);
     }
@@ -147,7 +155,7 @@ public sealed partial class AnnotateViewModel
     /// <summary>A NEURAINK document opened: it becomes an artboard (drawings, brushes, tarteesh, letters, pictures) in a new tab.</summary>
     public bool OpenPackage(NeurainkPackage pkg, string path)
     {
-        if (_main.NewArtboard(pkg.Text, pkg.Width, pkg.Height) is not { } item || _main.Artboards.Get(item.Id) is not { } board) return false;
+        if (_main.NewArtboard(pkg.Text, pkg.Width, pkg.Height, IsDesign, pkg.Background) is not { } item || _main.Artboards.Get(item.Id) is not { } board) return false;
         Directory.CreateDirectory(_main.Artboards.PicturesFolder);
         int n = 0;
         foreach (var pp in pkg.Pictures)
@@ -163,6 +171,7 @@ public sealed partial class AnnotateViewModel
             catch { }
         }
         board.RefOpacity = pkg.RefOpacity;
+        if (IsDesign) board.DocumentPath = path;
         _main.Artboards.Save(board);
         if (pkg.Annotation is { } ann)
         {
@@ -171,7 +180,8 @@ public sealed partial class AnnotateViewModel
             _main.Annotations.Save(ann);
         }
         _main.LibraryPage.Reload();
-        _main.OpenAnnotate(item.Id, newTab: true);
+        if (IsDesign) { _main.Go(this); if (Tabs.Count == 0 && !NoTabs) RestoreTabs(); OpenInNewTab(item.Id); }
+        else _main.OpenAnnotate(item.Id, newTab: true);
         if (CurrentTab != null) CurrentTab.DocumentPath = path;
         _main.RememberFile(path);
         return true;
@@ -180,6 +190,15 @@ public sealed partial class AnnotateViewModel
     /// <summary>A picture opened with File ▸ Open: a new artboard with it as its reference (named after it when the name is Arabic).</summary>
     public void OpenPictureAsArtboard(string file)
     {
+        if (IsDesign)
+        {
+            // Design Mode: a document of the picture's own size (pixels), with the picture on it
+            var img = Images.Load(file);
+            if (img == null) { Dialogs.Error(Loc.T("Board.BadPicture")); return; }
+            NewDocument(Path.GetFileNameWithoutExtension(file), img.PixelWidth, img.PixelHeight, "white");
+            if (_board != null) SetReference(file);
+            return;
+        }
         var name = Views.NewArtboardWindow.ArabicName(file);
         if (name.Length == 0)
         {
@@ -190,5 +209,55 @@ public sealed partial class AnnotateViewModel
             return;
         }
         if (_main.NewArtboard(name, 2000, 2000) is { } item) { OpenInNewTab(item.Id); SetReference(file); }
+    }
+
+    // ------------------------------------------------------------------ Design Mode documents
+    /// <summary>The empty Design Mode: File ▸ New Document.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand] private void AskNewDocument() => _main.FileNewCommand.Execute(null);
+
+    /// <summary>File ▸ New Document (Ctrl+N): a document of its own, opened in a new tab of Design Mode.</summary>
+    public void NewDocument(string name, int width, int height, string background)
+    {
+        if (!IsDesign) { _main.Design.NewDocument(name, width, height, background); return; }
+        if (Tabs.Count == 0 && !NoTabs) RestoreTabs();
+        if (_main.NewArtboard(name.Trim().Length > 0 ? name.Trim() : Loc.T("Doc.Untitled"), width, height, design: true, background) is { } item)
+            OpenInNewTab(item.Id);
+    }
+
+    /// <summary>The page's colour in a saved document (null: transparent — no page drawn).</summary>
+    private Color? PageColor()
+    {
+        if (!IsDesign) return Colors.White;
+        var bg = _board?.Background ?? "white";
+        if (bg == "transparent") return null;
+        if (bg == "black") return Colors.Black;
+        if (bg == "white") return Colors.White;
+        return ParseHex(bg) ?? Colors.White;
+    }
+
+    /// <summary>
+    /// Design Mode Ctrl+S: the document written to its .ai (where the user chose; asked the first time, or with Save As).
+    /// False when the save window was cancelled.
+    /// </summary>
+    public bool SaveDesign(bool askPath)
+    {
+        if (Item == null) return true;
+        Persist();
+        var path = askPath ? null : CurrentTab?.DocumentPath ?? _board?.DocumentPath;
+        if (path == null)
+        {
+            var d = new Microsoft.Win32.SaveFileDialog
+            {
+                Filter = "Adobe Illustrator (*.ai)|*.ai", FileName = DocumentName() + ".ai", DefaultExt = ".ai",
+                InitialDirectory = CurrentTab?.DocumentPath is { } dp ? Path.GetDirectoryName(dp)
+                    : _main.Settings.RecentFiles.FirstOrDefault() is { } last && Path.GetDirectoryName(last) is { } dir && Directory.Exists(dir) ? dir
+                    : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+            };
+            if (d.ShowDialog(Application.Current?.MainWindow) != true) return false;
+            path = d.FileName;
+        }
+        if (!WriteDocument(path)) return false;
+        if (CurrentTab != null) CurrentTab.IsDirty = false;
+        return true;
     }
 }

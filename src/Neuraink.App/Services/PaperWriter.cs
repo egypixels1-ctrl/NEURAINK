@@ -23,6 +23,41 @@ public static class PaperWriter
     }
 
     /// <summary>
+    /// The page of a Design Mode document: white, black, a colour (#RRGGBB), or "transparent" (Illustrator's grey and white
+    /// checks — what is exported stays transparent).
+    /// </summary>
+    public static void PagePng(string path, int width, int height, string? background)
+    {
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            var rect = new Rect(0, 0, width, height);
+            if (background == "transparent")
+            {
+                var tile = new DrawingGroup();
+                tile.Children.Add(new GeometryDrawing(Brushes.White, null, new RectangleGeometry(new Rect(0, 0, 32, 32))));
+                var grey = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE4));
+                tile.Children.Add(new GeometryDrawing(grey, null, new RectangleGeometry(new Rect(0, 0, 16, 16))));
+                tile.Children.Add(new GeometryDrawing(grey, null, new RectangleGeometry(new Rect(16, 16, 16, 16))));
+                dc.DrawRectangle(new DrawingBrush(tile) { TileMode = TileMode.Tile, Viewport = new Rect(0, 0, 32, 32), ViewportUnits = BrushMappingMode.Absolute }, null, rect);
+            }
+            else
+            {
+                Color c = background == "black" ? Colors.Black : Colors.White;
+                if (background is { Length: 7 } h && h[0] == '#' && int.TryParse(h[1..], System.Globalization.NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var v))
+                    c = Color.FromRgb((byte)(v >> 16), (byte)(v >> 8 & 0xFF), (byte)(v & 0xFF));
+                dc.DrawRectangle(new SolidColorBrush(c), null, rect);
+            }
+        }
+        var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(rtb));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    /// <summary>
     /// A one-page vector PDF: the shapes filled pure black on a white page of the piece's size (1 px = 0.75 pt, i.e. 96 dpi),
     /// as editable paths (curves kept as Bézier curves) — opens in Illustrator.
     /// </summary>
