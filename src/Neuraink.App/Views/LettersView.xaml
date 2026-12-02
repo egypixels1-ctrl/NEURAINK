@@ -15,25 +15,23 @@
                     </Style.Triggers>
                 </Style>
             </DockPanel.Style>
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,16">
-                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Button Command="{Binding RebuildCommand}" Padding="12,7" HorizontalAlignment="Right">
+            <views:LibraryHeader DockPanel.Dock="Top" SearchHint="{DynamicResource Let.SearchHint}">
+                <views:LibraryHeader.Actions>
+                    <Button Command="{Binding RebuildCommand}" Padding="12,7">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE72C;" FontSize="12" Margin="0,0,8,0" />
                             <TextBlock Text="{DynamicResource Let.Rebuild}" />
                         </StackPanel>
                     </Button>
-                    <TextBlock Text="{Binding OutdatedText}" Foreground="{StaticResource WarnBrush}" FontSize="11.5" Margin="0,4,0,0" HorizontalAlignment="Right"
-                               Visibility="{Binding HasOutdated, Converter={StaticResource BoolToVis}}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <StackPanel>
-                        <TextBlock Text="{DynamicResource Nav.Library}" Style="{StaticResource PageTitle}" />
-                        <TextBlock Text="{DynamicResource Let.Sub}" Style="{StaticResource Muted}" />
+                </views:LibraryHeader.Actions>
+                <views:LibraryHeader.Tools>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,6">
+                        <TextBlock Text="{DynamicResource Let.Sub}" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding OutdatedText}" Foreground="{StaticResource WarnBrush}" FontSize="11.5" Margin="16,0,0,0" VerticalAlignment="Center"
+                                   Visibility="{Binding HasOutdated, Converter={StaticResource BoolToVis}}" />
                     </StackPanel>
-                    <views:LibraryTabs Margin="36,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-            </DockPanel>
+                </views:LibraryHeader.Tools>
+            </views:LibraryHeader>
             <Grid>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <ItemsControl ItemsSource="{Binding Cards}">

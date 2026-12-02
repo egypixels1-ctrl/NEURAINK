@@ -19,6 +19,12 @@ public partial class AnnotateView : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        // pictures dragged from the Desktop onto the canvas (a .ai opens)
+        Scroller.AllowDrop = true;
+        Scroller.DragEnter += OnFileDragOver;
+        Scroller.DragOver += OnFileDragOver;
+        Scroller.DragLeave += (_, _) => { if (_fileDrag) { _fileDrag = false; DrawLive(); } };
+        Scroller.Drop += OnFileDrop;
         Unloaded += (_, _) => { if (_vm?.CurrentTab is { } t) OnSavingView(t); Attach(null); };
         DataContextChanged += (_, _) => { if (IsLoaded) Attach(DataContext as AnnotateViewModel); };
         // the keys are taken from the whole window while the studio is shown: the tool shortcuts (V, P, B, C, K …) work
@@ -579,17 +585,29 @@ public partial class AnnotateView : UserControl
             SelectDown(e.GetPosition(Overlay), e);
             return;
         }
-        // on a drawing: its letter (to check what the cut gave, or change it); on nothing: the next letter
-        var targets = _vm.TargetsAt(e.GetPosition(Overlay), 4 / _zoom);
-        if (targets.Count > 0) { ShowLetterMenu(targets); return; }
-        _vm.StepLetter((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
+        // on a drawing: its letter (to check what the cut gave, or change it); on nothing: the next letter — when the button
+        // is let go (the menu then stays open: it is not closed by the button coming up)
+        _rightPending = e.GetPosition(Overlay);
     }
+
+    private Point? _rightPending;
+    private System.Windows.Controls.Primitives.Popup? _letterPopup;
 
     private List<Point>? _knife;
     private bool _rightDrag;
 
     private void OnOverlayRightUp(object sender, MouseButtonEventArgs e)
     {
+        if (_rightPending is { } rp && !_rightDrag && _vm != null)
+        {
+            _rightPending = null;
+            e.Handled = true;
+            var targets = _vm.TargetsAt(rp, 4 / _zoom);
+            if (targets.Count > 0) ShowLetterMenu(targets);
+            else _vm.StepLetter((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1);
+            return;
+        }
+        _rightPending = null;
         if (!_rightDrag) return;
         _rightDrag = false;
         SelectUp(e.GetPosition(Overlay));
@@ -621,11 +639,25 @@ public partial class AnnotateView : UserControl
             FlowDirection = FlowDirection,
         };
         popup.Child = card;
-        root.Children.Add(new TextBlock
+        _letterPopup?.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false);
+        _letterPopup = popup;
+        // the title, and an X that closes it
+        var head = new DockPanel { Margin = new Thickness(2, 0, 0, 8) };
+        var close = new Button
+        {
+            Content = new TextBlock { Text = "\uE711", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 11, Foreground = Brushes.White },
+            Width = 26, Height = 24, Padding = new Thickness(0), Focusable = false, Cursor = Cursors.Hand, ToolTip = Loc.T("Win.Close"),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(10, -4, -4, 0),
+        };
+        close.Click += (_, _) => popup.IsOpen = false;
+        DockPanel.SetDock(close, Dock.Right);
+        head.Children.Add(close);
+        head.Children.Add(new TextBlock
         {
             Text = targets.Count > 1 ? Loc.F("Menu.LetterOfN", targets.Count) : Loc.T("Menu.LetterOf"), Foreground = Brushes.White,
-            Opacity = 0.75, FontSize = 12, Margin = new Thickness(2, 0, 2, 8),
+            Opacity = 0.75, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
         });
+        root.Children.Add(head);
         var tiles = new WrapPanel { FlowDirection = FlowDirection.RightToLeft, MaxWidth = 380 };
         void Fill()
         {
@@ -1015,8 +1047,15 @@ public partial class AnnotateView : UserControl
     private void OnBrushClick(object sender, MouseButtonEventArgs e)
     {
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not BrushItem b) return;
+        _brushDownAt = null;
         if (e.ClickCount >= 2) _vm.EditBrushCommand.Execute(b);
-        else _vm.SelectBrushCommand.Execute(b);
+        else
+        {
+            _vm.SelectBrushCommand.Execute(b);
+            // held and moved: the brush is dragged to another place of the list
+            _brushDownAt = e.GetPosition(BrushListBox);
+            _brushDownItem = b;
+        }
         e.Handled = true;
     }
 
@@ -1173,6 +1212,7 @@ public partial class AnnotateView : UserControl
             case Key.Back when _vm.IsSelectMode: _vm.DeleteSelection(); break;
             case Key.Back when _vm.IsCurvatureMode && _vm.CurvPoint >= 0: _vm.DeleteCurvPoint(); break;
             case Key.Back: _vm.BackspacePoint(); break;
+            case Key.Escape when _letterPopup is { IsOpen: true }: _letterPopup.IsOpen = false; break;
             case Key.Escape when _vm.CurvDraft.Count > 0: _vm.FinishCurvDraft(); break;
             case Key.Escape when _vm.IsSelectMode || _vm.IsCurvatureMode: _vm.ClearSelection(); break;
             case Key.Escape: _vm.CancelDrawing(); break;
@@ -1259,6 +1299,7 @@ public partial class AnnotateView : UserControl
 
     private void OnKeyUp(object sender, KeyEventArgs e)
     {
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl) _vm?.EndCtrlBrush();
         if (_shapeFrom != null) Dispatcher.BeginInvoke(DrawLive, System.Windows.Threading.DispatcherPriority.Input);
         if ((e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftAlt or Key.RightAlt && _vm?.IsSelectMode == true && _mouse is { } am) UpdateSelectCursor(am);
         if (e.Key == Key.X) { _xDown = false; e.Handled = true; return; }
@@ -1464,6 +1505,15 @@ public partial class AnnotateView : UserControl
         _livePath = null;
         _sweep = null;
         if (_vm?.Image == null) return;
+        if (_fileDrag)
+        {
+            // files dragged over the artboard: a frame in the accent says they will be taken
+            Live.Children.Add(new Shapes.Rectangle
+            {
+                Width = _vm.Image.PixelWidth, Height = _vm.Image.PixelHeight, Stroke = new SolidColorBrush(ThemeService.AccentColor),
+                StrokeThickness = 3 / _zoom, IsHitTestVisible = false,
+            });
+        }
         double px = 1 / _zoom;
         var target = Live.Children;
 
@@ -1857,35 +1907,23 @@ public partial class AnnotateView : UserControl
         return null;
     }
 
-    // ------------------------------------------------------------------ Brushes: drag one with the right button to put it elsewhere
+    // ------------------------------------------------------------------ Brushes: dragged (left button) to put them in another order
     private Point? _brushDownAt;
     private BrushItem? _brushDownItem;
-    private bool _brushDragged;
 
-    private void OnBrushRightDown(object sender, MouseButtonEventArgs e)
-    {
-        _brushDragged = false;
-        if ((sender as FrameworkElement)?.DataContext is not BrushItem b) return;
-        _brushDownAt = e.GetPosition(BrushListBox);
-        _brushDownItem = b;
-    }
-
-    private void OnBrushRightMove(object sender, MouseEventArgs e)
+    private void OnBrushDragMove(object sender, MouseEventArgs e)
     {
         if (_brushDownAt is not { } d || _brushDownItem is not { } b) return;
-        if (e.RightButton != MouseButtonState.Pressed) { _brushDownAt = null; return; }
+        if (e.LeftButton != MouseButtonState.Pressed) { _brushDownAt = null; return; }
         if ((e.GetPosition(BrushListBox) - d).Length < 5) return;
         _brushDownAt = null;
-        _brushDragged = true;   // the brush's menu does not open after the drag
         try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(BrushItem), b), DragDropEffects.Move); } catch { }
         ClearBrushMarks();
     }
 
-    private void OnBrushMenuOpening(object sender, ContextMenuEventArgs e)
+    private void OnBrushDeleteMenu(object sender, RoutedEventArgs e)
     {
-        if (!_brushDragged) return;
-        _brushDragged = false;
-        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.DeleteBrushCommand.Execute(b);
     }
 
     /// <summary>The brush under the mouse and whether the dragged one lands below it.</summary>
@@ -1971,5 +2009,49 @@ public partial class AnnotateView : UserControl
     {
         OpacityArrow.IsChecked = false;
         _vm?.EndOpacity();
+    }
+
+    // ------------------------------------------------------------------ pictures dragged from the Desktop
+    private bool _fileDrag;
+
+    private static List<string> DroppedFiles(DragEventArgs e) =>
+        e.Data.GetData(DataFormats.FileDrop) is string[] files
+            ? files.Where(f => PieceImporter.IsPicture(f) || f.EndsWith(".ai", StringComparison.OrdinalIgnoreCase)).ToList()
+            : [];
+
+    private void OnFileDragOver(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        bool ok = DroppedFiles(e).Count > 0;
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+        if (ok != _fileDrag) { _fileDrag = ok; DrawLive(); }
+    }
+
+    /// <summary>
+    /// Let go: on an artboard the pictures are placed where they fell (all picked, one Ctrl+Z); on a design of the library a
+    /// picture becomes a new artboard (File ▸ Open); a .ai opens in its tab.
+    /// </summary>
+    private void OnFileDrop(object sender, DragEventArgs e)
+    {
+        _fileDrag = false;
+        DrawLive();
+        if (_vm == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        e.Handled = true;
+        var files = DroppedFiles(e);
+        if (files.Count == 0)
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 }) _vm.ShowToast(Loc.T("Drop.NotPicture"));
+            return;
+        }
+        var pics = files.Where(PieceImporter.IsPicture).ToList();
+        var docs = files.Except(pics).ToList();
+        if (pics.Count > 0)
+        {
+            if (_vm.IsArtboard) _vm.DropPictures(pics, e.GetPosition(Overlay));
+            else if (MainViewModel.Current is { } m) foreach (var p in pics) m.OpenDocument(p);
+        }
+        if (MainViewModel.Current is { } main) foreach (var d in docs) main.OpenDocument(d);
+        Focus();
     }
 }

@@ -28,7 +28,8 @@ public partial class MainWindow : Window
         PreviewMouseDown += (_, e) =>
         {
             if (DataContext is not ViewModels.MainViewModel vm) return;
-            if (e.ChangedButton == System.Windows.Input.MouseButton.XButton1 && vm.GoBack()) e.Handled = true;
+            // in the Gallery, back goes up a folder first (like Explorer)
+            if (e.ChangedButton == System.Windows.Input.MouseButton.XButton1 && (vm.CurrentPage == vm.LibraryPage && vm.LibraryPage.Up() || vm.GoBack())) e.Handled = true;
             else if (e.ChangedButton == System.Windows.Input.MouseButton.XButton2 && vm.GoForward()) e.Handled = true;
         };
         PreviewKeyDown += (_, e) =>
@@ -47,7 +48,7 @@ public partial class MainWindow : Window
                 // Ctrl+E: Export — Windows' save window, the format picked in it (PNG, SVG, PDF)
                 if (key == Key.E && !shift && Keyboard.FocusedElement is not System.Windows.Controls.TextBox) { vm.FileExportCommand.Execute(null); e.Handled = true; return; }
             }
-            if ((alt && key == System.Windows.Input.Key.Left || key == System.Windows.Input.Key.BrowserBack) && vm.GoBack()) e.Handled = true;
+            if ((alt && key == System.Windows.Input.Key.Left || key == System.Windows.Input.Key.BrowserBack) && (vm.CurrentPage == vm.LibraryPage && vm.LibraryPage.Up() || vm.GoBack())) e.Handled = true;
             else if ((alt && key == System.Windows.Input.Key.Right || key == System.Windows.Input.Key.BrowserForward) && vm.GoForward()) e.Handled = true;
         };
     }

@@ -4,84 +4,88 @@
              xmlns:views="clr-namespace:Neuraink.App.Views"
              Focusable="True" FocusVisualStyle="{x:Null}" AllowDrop="True">
     <DockPanel>
-        <!-- header: title, count; Add pieces (pictures: pure black on white, the file name is the text) -->
-        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- the style folder shown: Library\diwani, Library\thuluth … -->
-                <ComboBox ItemsSource="{Binding Styles}" SelectedItem="{Binding SelectedStyle}" DisplayMemberPath="Name" MinWidth="150" Margin="0,0,12,0"
-                          VerticalAlignment="Center" ToolTip="{DynamicResource Lib.Style}" />
+        <!-- the Library's header (the same on its pages); here: Add designs, the filters and the sort -->
+        <views:LibraryHeader DockPanel.Dock="Top" SearchHint="{DynamicResource Lib.Search}">
+            <views:LibraryHeader.Actions>
                 <Button Command="{Binding AddCommand}" Style="{DynamicResource AccentButtonStyle}" Padding="14,7" ToolTip="{DynamicResource Lib.AddTip}">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0" />
                         <TextBlock Text="{DynamicResource Lib.Add}" />
                     </StackPanel>
                 </Button>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal">
-                <StackPanel>
-                    <TextBlock Text="{DynamicResource Nav.Library}" Style="{StaticResource PageTitle}" />
-                    <TextBlock Text="{Binding CountText}" Style="{StaticResource Muted}" />
-                </StackPanel>
-                <views:LibraryTabs Margin="36,0,0,0" VerticalAlignment="Center" />
-            </StackPanel>
-        </DockPanel>
-
-        <!-- toolbar -->
-        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,14" Orientation="Horizontal">
-            <Grid Width="320" Margin="0,0,12,6">
-                <TextBox Text="{Binding Search, UpdateSourceTrigger=PropertyChanged, Delay=250}" Padding="34,6,10,6" VerticalContentAlignment="Center" />
-                <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" Margin="12,0,0,0" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.6" />
-                <TextBlock Text="{DynamicResource Lib.Search}" Margin="36,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.5">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding Search}" Value="">
-                                    <Setter Property="Visibility" Value="Visible" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </Grid>
-            <Border Style="{StaticResource Card}" Padding="10,4" Margin="0,0,12,6" CornerRadius="8">
-                <StackPanel Orientation="Horizontal">
-                    <RadioButton Content="{DynamicResource Lib.All}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
-                                 IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=all}" />
-                    <RadioButton Content="{DynamicResource Lib.Todo}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
-                                 IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=todo}" />
-                    <RadioButton Content="{DynamicResource Lib.Done}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
-                                 IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=done}" />
-                    <RadioButton Content="{DynamicResource Lib.Rejected}" GroupName="libf" MinWidth="0"
-                                 IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=rejected}" />
-                </StackPanel>
-            </Border>
-            <CheckBox Content="{DynamicResource Lib.Single}" IsChecked="{Binding SingleWord}" Margin="0,0,12,6" VerticalAlignment="Center" />
-            <CheckBox Content="ai" IsChecked="{Binding OnlyAi}" Margin="0,0,12,6" VerticalAlignment="Center" ToolTip="{DynamicResource Lib.OnlyAi}" />
-            <ComboBox SelectedIndex="{Binding SortIndex}" Width="170" Margin="0,0,12,6" VerticalAlignment="Center">
-                <ComboBoxItem Content="{DynamicResource Lib.SortAlpha}" />
-                <ComboBoxItem Content="{DynamicResource Lib.SortFreq}" />
-                <ComboBoxItem Content="{DynamicResource Lib.SortBest}" />
-                <ComboBoxItem Content="{DynamicResource Lib.SortFile}" />
-                <ComboBoxItem Content="{DynamicResource Lib.SortNew}" />
-            </ComboBox>
-            <!-- ticked pieces: remove them together -->
-            <Border Style="{StaticResource Card}" Padding="12,4,4,4" Margin="0,0,0,6" CornerRadius="8" BorderBrush="{DynamicResource BrandBrush}"
-                    Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding SelectedText}" VerticalAlignment="Center" Margin="0,0,12,0" />
-                    <Button Command="{Binding DeleteCommand}" Padding="10,4" Margin="0,0,6,0">
+            </views:LibraryHeader.Actions>
+            <views:LibraryHeader.Tools>
+                <WrapPanel Orientation="Horizontal">
+                    <Border Style="{StaticResource Card}" Padding="10,4" Margin="0,0,12,6" CornerRadius="8">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Margin="0,0,6,0" Foreground="{StaticResource BadBrush}" />
-                            <TextBlock Text="{DynamicResource Lib.Delete}" />
+                            <RadioButton Content="{DynamicResource Lib.All}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
+                                         IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=all}" />
+                            <RadioButton Content="{DynamicResource Lib.Todo}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
+                                         IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=todo}" />
+                            <RadioButton Content="{DynamicResource Lib.Done}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
+                                         IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=done}" />
+                            <RadioButton Content="{DynamicResource Lib.Rejected}" GroupName="libf" MinWidth="0"
+                                         IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=rejected}" />
                         </StackPanel>
-                    </Button>
-                    <Button Command="{Binding ClearSelectionCommand}" Padding="8,4" ToolTip="{DynamicResource Lib.ClearSel}">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="11" />
-                    </Button>
-                </StackPanel>
-            </Border>
-        </WrapPanel>
+                    </Border>
+                    <CheckBox Content="{DynamicResource Lib.Single}" IsChecked="{Binding SingleWord}" Margin="0,0,12,6" VerticalAlignment="Center" />
+                    <CheckBox Content="ai" IsChecked="{Binding OnlyAi}" Margin="0,0,12,6" VerticalAlignment="Center" ToolTip="{DynamicResource Lib.OnlyAi}" />
+                    <ComboBox SelectedIndex="{Binding SortIndex}" Width="170" Margin="0,0,12,6" VerticalAlignment="Center">
+                        <ComboBoxItem Content="{DynamicResource Lib.SortAlpha}" />
+                        <ComboBoxItem Content="{DynamicResource Lib.SortFreq}" />
+                        <ComboBoxItem Content="{DynamicResource Lib.SortBest}" />
+                        <ComboBoxItem Content="{DynamicResource Lib.SortFile}" />
+                        <ComboBoxItem Content="{DynamicResource Lib.SortNew}" />
+                    </ComboBox>
+                    <!-- ticked designs: removed together (Ctrl+X, then Ctrl+V in another folder, moves them) -->
+                    <Border Style="{StaticResource Card}" Padding="12,4,4,4" Margin="0,0,0,6" CornerRadius="8" BorderBrush="{DynamicResource BrandBrush}"
+                            Visibility="{Binding HasSelection, Converter={StaticResource BoolToVis}}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding SelectedText}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <Button Command="{Binding DeleteCommand}" Padding="10,4" Margin="0,0,6,0">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="12" Margin="0,0,6,0" Foreground="{StaticResource BadBrush}" />
+                                    <TextBlock Text="{DynamicResource Lib.Delete}" />
+                                </StackPanel>
+                            </Button>
+                            <Button Command="{Binding ClearSelectionCommand}" Padding="8,4" ToolTip="{DynamicResource Lib.ClearSel}">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="11" />
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                </WrapPanel>
+            </views:LibraryHeader.Tools>
+        </views:LibraryHeader>
+
+        <!-- the path over the grid: Diwani › Gallery › Hall of fame (a click goes back; designs can be dropped on it) -->
+        <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Crumbs}" Margin="0,0,0,10" Focusable="False">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Command="{Binding DataContext.GoToCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
+                                Template="{StaticResource BareButton}" Cursor="Hand" AllowDrop="True" DragOver="OnCrumbDragOver" DragLeave="OnCrumbDragLeave" Drop="OnCrumbDrop">
+                            <Border x:Name="Box" CornerRadius="6" Padding="8,4" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                                <TextBlock x:Name="Label" Text="{Binding Title}" FontSize="14" Opacity="0.75" />
+                            </Border>
+                        </Button>
+                        <TextBlock x:Name="Sep" Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="10" Margin="2,0" VerticalAlignment="Center" Opacity="0.5" />
+                    </StackPanel>
+                    <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsLast}" Value="True">
+                            <Setter TargetName="Label" Property="Opacity" Value="1" />
+                            <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                            <Setter TargetName="Sep" Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                        </DataTrigger>
+                    </DataTemplate.Triggers>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
         <!-- "Moved 12 pieces to Thuluth · Undo" -->
         <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Padding="14,6,6,6" Margin="0,8,0,0" HorizontalAlignment="Center" CornerRadius="10"
                 BorderBrush="{DynamicResource BrandBrush}" Visibility="{Binding UndoText, Converter={StaticResource NonEmptyToVis}}">
@@ -97,8 +101,69 @@
         </Border>
 
         <Grid>
-            <ScrollViewer x:Name="TilesScroll" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="TilesScroll" VerticalScrollBarVisibility="Auto" Background="Transparent">
+                <!-- right click on the empty area: New Folder, Paste, Show in Explorer -->
+                <ScrollViewer.ContextMenu>
+                    <ContextMenu>
+                        <MenuItem Header="{DynamicResource Folders.New}" Command="{Binding NewFolderCommand}" InputGestureText="Ctrl+Shift+N">
+                            <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE8F4;" FontSize="13" /></MenuItem.Icon>
+                        </MenuItem>
+                        <MenuItem Header="{DynamicResource Folders.Paste}" Click="OnPasteMenu" InputGestureText="Ctrl+V" />
+                        <Separator />
+                        <MenuItem Header="{DynamicResource Folders.Explorer}" Command="{Binding ShowFolderInExplorerCommand}" />
+                    </ContextMenu>
+                </ScrollViewer.ContextMenu>
                 <StackPanel>
+                    <!-- the folders of the folder open (like Explorer): a click opens; designs and folders can be dropped on them -->
+                    <ItemsControl ItemsSource="{Binding Folders}" Visibility="{Binding HasFolders, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid x:Name="Root" Width="176" Margin="0,0,12,12" Background="Transparent" Cursor="Hand" AllowDrop="True"
+                                      MouseLeftButtonDown="OnFolderDown" MouseLeftButtonUp="OnFolderUp" MouseMove="OnFolderMove" DragOver="OnFolderDragOver" DragLeave="OnFolderDragLeave" Drop="OnFolderDrop">
+                                    <Grid.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="{DynamicResource Folders.Open}" Command="{Binding PlacementTarget.Tag.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                            <MenuItem Header="{DynamicResource Folders.Rename}" InputGestureText="F2" Command="{Binding PlacementTarget.Tag.RenameFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                            <MenuItem Header="{DynamicResource Folders.Explorer}" Command="{Binding PlacementTarget.Tag.ShowFolderInExplorerCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                            <Separator />
+                                            <MenuItem Header="{DynamicResource Lib.Delete}" InputGestureText="Delete" Command="{Binding PlacementTarget.Tag.DeleteFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}">
+                                                <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
+                                            </MenuItem>
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
+                                    <Grid.Tag><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=UserControl}" /></Grid.Tag>
+                                    <Border x:Name="Tile" Style="{StaticResource Card}" Padding="14,12" Height="88">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE8D5;" FontSize="34" Foreground="#E8B84A" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <Grid>
+                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" TextTrimming="CharacterEllipsis"
+                                                               Visibility="{Binding IsEditing, Converter={StaticResource InverseBoolToVis}}" />
+                                                    <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" Padding="4,2" MinHeight="0" FontSize="13"
+                                                             Visibility="{Binding IsEditing, Converter={StaticResource BoolToVis}}"
+                                                             KeyDown="OnFolderNameKey" LostKeyboardFocus="OnFolderNameLost" IsVisibleChanged="OnFolderNameShown" />
+                                                </Grid>
+                                                <TextBlock Text="{Binding CountText}" Style="{StaticResource Muted}" FontSize="11.5" Margin="0,3,0,0" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </Grid>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                        <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                        <Setter TargetName="Tile" Property="BorderThickness" Value="2" />
+                                        <Setter TargetName="Tile" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     <ItemsControl ItemsSource="{Binding Tiles}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -106,7 +171,8 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Button Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
-                                        Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,12,12" MouseDown="OnTileMouseDown">
+                                        Template="{StaticResource BareButton}" Cursor="Hand" Margin="0,0,12,12" MouseDown="OnTileMouseDown"
+                                        PreviewMouseLeftButtonDown="OnTileDragStart" PreviewMouseMove="OnTileDragMove">
                                     <Button.ContextMenu>
                                         <ContextMenu>
                                             <MenuItem Header="{DynamicResource Lib.Open}" Click="OnMenuOpen" />
@@ -178,8 +244,8 @@
                             Visibility="{Binding HasMore, Converter={StaticResource BoolToVis}}" />
                 </StackPanel>
             </ScrollViewer>
-            <TextBlock Text="{DynamicResource Lib.Empty}" Style="{StaticResource Muted}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" />
+            <TextBlock Text="{DynamicResource Folders.Empty}" Style="{StaticResource Muted}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                       Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}" IsHitTestVisible="False" />
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding LibraryMissing, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{DynamicResource Dash.NoLib}" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center" />
                 <TextBlock Text="{DynamicResource Dash.NoLibHint}" Style="{StaticResource Muted}" HorizontalAlignment="Center" />

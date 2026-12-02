@@ -569,9 +569,7 @@
                                         <Setter Property="MinHeight" Value="0" />
                                         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=OneWay}" />
                                         <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnBrushClick" />
-                                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnBrushRightDown" />
-                                        <EventSetter Event="PreviewMouseMove" Handler="OnBrushRightMove" />
-                                        <EventSetter Event="ContextMenuOpening" Handler="OnBrushMenuOpening" />
+                                        <EventSetter Event="PreviewMouseMove" Handler="OnBrushDragMove" />
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
@@ -588,6 +586,10 @@
                                                     <MenuItem Header="{DynamicResource Brushes.Rename}" Click="OnBrushRenameMenu" InputGestureText="F2" />
                                                     <MenuItem Header="{DynamicResource Brushes.Edit}" Click="OnBrushEditMenu" />
                                                     <MenuItem Header="{DynamicResource Brushes.Duplicate}" Click="OnBrushDuplicateMenu" />
+                                                    <Separator />
+                                                    <MenuItem Header="{DynamicResource Brushes.Delete}" Click="OnBrushDeleteMenu" IsEnabled="{Binding CanDelete}">
+                                                        <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
+                                                    </MenuItem>
                                                 </ContextMenu>
                                             </DockPanel.ContextMenu>
                                             <!-- nib icon (left) -->

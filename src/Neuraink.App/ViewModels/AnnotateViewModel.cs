@@ -60,6 +60,8 @@ public sealed partial class BrushItem : ObservableObject
     public double Roundness => Tip.Roundness;
     public string Details => $"{Tip.Angle:0}° · {Tip.Roundness * 100:0}% · {Tip.Size:0} · {Tip.Opacity * 100:0}%";
     [ObservableProperty] private bool _isSelected;
+    /// <summary>Right click › Delete: not for the last brush.</summary>
+    public bool CanDelete { get; init; } = true;
     /// <summary>A brush dragged over this one lands above / below it (a line shows where).</summary>
     [ObservableProperty] private bool _dropAbove;
     [ObservableProperty] private bool _dropBelow;
@@ -783,6 +785,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         {
             var v = Math.Clamp(Math.Round(value, 1), 1, 400);
             if (Math.Abs(v - Tip.Size) < 0.01) return;
+            // Ctrl held over picked strokes: they change with it, in a brush of their own
+            if (CtrlBrush() is { } own) { own.Size = v; OnPropertyChanged(); GiveBrush(own); return; }
             BrushCheckpoint();
             Tip.Size = v; OnPropertyChanged(); SaveBrush();
         }
@@ -884,7 +888,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         BrushList.Clear();
         var list = _main.Settings.Brushes;
         if (list.Count == 0) list.AddRange(BrushTip.Defaults());
-        for (int i = 0; i < list.Count; i++) BrushList.Add(new BrushItem { Tip = list[i], Index = i, IsSelected = i == _main.Settings.BrushIndex });
+        for (int i = 0; i < list.Count; i++) BrushList.Add(new BrushItem { Tip = list[i], Index = i, IsSelected = i == _main.Settings.BrushIndex, CanDelete = list.Count > 1 });
         OnPropertyChanged(nameof(BrushSize));
     }
 
@@ -901,6 +905,16 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private void SelectBrush(BrushItem? b)
     {
         if (b == null) return;
+        // Ctrl + click: the picked strokes take this brush as it is (no new brush)
+        if (CtrlDown && BrushTargets().Count > 0)
+        {
+            Checkpoint();
+            _main.Settings.BrushIndex = b.Index;
+            foreach (var x in BrushList) x.IsSelected = x == b;
+            OnPropertyChanged(nameof(BrushSize));
+            GiveBrush(b.Tip);
+            return;
+        }
         if (b.Index != _main.Settings.BrushIndex) BrushCheckpoint();
         _main.Settings.BrushIndex = b.Index;
         foreach (var x in BrushList) x.IsSelected = x == b;
@@ -917,8 +931,30 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private void EditBrush(BrushItem? b)
     {
         if (b == null || EditBrushDialog == null) return;
+        // Ctrl held when the options open, over picked strokes: what is set there goes to a new brush of those strokes
+        bool ctrl = CtrlDown && BrushTargets().Count > 0;
         var r = EditBrushDialog(b.Tip.Copy(), false);
         if (r == null) return;
+        if (ctrl && !r.Delete)
+        {
+            var targets = BrushTargets();
+            if (targets.Count > 0)
+            {
+                Checkpoint();
+                var made = r.Tip.Copy();
+                if (made.Name == b.Tip.Name) made.Name = FreeBrushName(made);
+                int at = Math.Clamp(_main.Settings.BrushIndex + 1, 0, _main.Settings.Brushes.Count);
+                _main.Settings.Brushes.Insert(at, made);
+                _main.Settings.BrushIndex = at;
+                _forked = null;
+                LoadBrushes();
+                foreach (var s in targets) s.Brush = made.Copy();
+                if (CurrentTab != null) CurrentTab.IsDirty = true;
+                _main.SaveSettings();
+                Refresh();
+                return;
+            }
+        }
         _lastBrushStep = DateTime.MinValue;
         BrushCheckpoint();
         var list = _main.Settings.Brushes;
@@ -972,6 +1008,14 @@ public sealed partial class AnnotateViewModel : ObservableObject
     /// <summary>Alt + wheel: turns the brush (5° a notch, 1° with Shift); returns the new angle.</summary>
     public double RotateBrush(double degrees)
     {
+        if (CtrlBrush() is { } own)
+        {
+            var oa = (own.Angle + degrees) % 180;
+            if (oa < 0) oa += 180;
+            own.Angle = Math.Round(oa);
+            GiveBrush(own);
+            return own.Angle;
+        }
         BrushCheckpoint();
         var a = (Tip.Angle + degrees) % 180;
         if (a < 0) a += 180;

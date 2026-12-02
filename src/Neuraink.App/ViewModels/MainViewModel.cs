@@ -185,9 +185,12 @@ public sealed partial class MainViewModel : ObservableObject
         if (Database.Exists && !Database.IsComplete) try { Database.CreateMissing(); } catch { }
         // older layout: a style folder next to Library\ (e.g. diwani) moves into Library\
         if (Database.Exists) Database.MoveLegacyStyles();
+        // the Gallery's folders: an older library moved into them once, then what was done in Explorer found again
+        if (Database.Exists) PrepareFolders();
         _others = null;
         Artboards = new ArtboardStore(Database.IsSet ? Database.ArtboardsFolder : "");
         Library = new Library(Database.LibraryFolder(Settings.Style));
+        WatchLibrary();
         Annotations = new AnnotationStore(Database.IsSet ? Database.AnnotationsFolder : "");
         Letters = new LetterLibrary(Database.IsSet ? Database.LettersFolder : "");
     }
@@ -396,6 +399,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The library of the style shown read again (after a piece of an artboard was saved into it).</summary>
     public void RefreshLibrary()
     {
+        if (Database.Exists) try { LibraryFolders.Sync(Database.LibraryFolder(Settings.Style)); } catch { }
         Library = new Library(Database.LibraryFolder(Settings.Style));
         _others = null;
         RefreshCounts();
@@ -473,6 +477,9 @@ public sealed partial class MainViewModel : ObservableObject
         if (how is < 0 or 2) return;
         bool move = how == 0;
 
+        // into the Gallery's folder that is open (the style shown), else the style folder itself
+        var dir = string.Equals(style, CurrentStyle, StringComparison.OrdinalIgnoreCase) ? LibraryPage.CurrentDir : "";
+        QuietWatch(60);
         var used = Database.UsedIds();
         var hashes = new HashSet<string>(Database.Styles().SelectMany(st => LibraryEditor.Column(Path.Combine(Database.LibraryRoot, st), "hash")));
         var added = new List<PieceImporter.Added>();
@@ -488,7 +495,7 @@ public sealed partial class MainViewModel : ObservableObject
                 if (LibraryEditor.CleanName(Path.GetFileNameWithoutExtension(f)).Length == 0) { noName.Add(Path.GetFileName(f)); continue; }
                 try
                 {
-                    var r = await Task.Run(() => PieceImporter.Import(f, target, used, hashes));
+                    var r = await Task.Run(() => PieceImporter.Import(f, target, used, hashes, dir));
                     used.Add(r.Id);
                     added.Add(r);
                     done.Add(f);
@@ -527,6 +534,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void MovePieces(IReadOnlyList<LibraryItem> items, string targetStyle, bool copy)
     {
         var target = Path.Combine(Database.LibraryRoot, targetStyle);
+        QuietWatch(30);
         var list = items.Where(i => !i.IsArtboard && !i.IsAi && !string.Equals(i.Folder.TrimEnd('\\', '/'), target, StringComparison.OrdinalIgnoreCase)).ToList();
         if (list.Count == 0) return;
         Directory.CreateDirectory(target);
@@ -547,16 +555,20 @@ public sealed partial class MainViewModel : ObservableObject
                 used.Add(id);
                 var name = LibraryEditor.BaseName(id, it.Text);
                 var made = new List<(string From, string To)>();
-                foreach (var (col, rel, sub, ext) in new[] { ("clean_png", it.Png, "clean_png", ".png"), ("svg", it.Svg, "svg", ".svg"), ("thumb", it.Thumb, "thumbs", Path.GetExtension(it.Thumb)) })
+                // into the other style folder itself: the picture there, its thumbnail (and older SVG) in its hidden .neuraink
+                foreach (var (col, rel) in new[] { ("clean_png", it.Png), ("svg", it.Svg), ("thumb", it.Thumb) })
                 {
                     if (string.IsNullOrWhiteSpace(rel)) { row[col] = ""; continue; }
+                    if (col != "clean_png" && rel == it.Png) { row[col] = row["clean_png"]; continue; }
                     var from = it.PathOf(rel);
                     if (!File.Exists(from)) continue;
-                    Directory.CreateDirectory(Path.Combine(target, sub));
-                    var to = Path.Combine(target, sub, name + (string.IsNullOrEmpty(ext) ? Path.GetExtension(from) : ext));
+                    var sub = col == "clean_png" ? "" : LibraryFolders.DataDir;
+                    var dirFull = Path.Combine(target, sub);
+                    if (sub.Length > 0) LibraryFolders.HideData(dirFull); else Directory.CreateDirectory(dirFull);
+                    var to = Path.Combine(dirFull, name + Path.GetExtension(from));
                     if (copy) File.Copy(from, to, overwrite: true); else File.Move(from, to, overwrite: true);
                     made.Add((from, to));
-                    row[col] = $"{sub}/{Path.GetFileName(to)}";
+                    row[col] = LibraryFolders.Join(sub, Path.GetFileName(to));
                 }
                 row["id"] = id.ToString();
                 if (copy) { row["note"] = $"copied from #{it.Id} ({it.Style})"; row.Remove("hash"); }
@@ -653,9 +665,12 @@ public sealed partial class MainViewModel : ObservableObject
         Annotate.Forget(items.Select(i => i.Id).ToList());
         try
         {
-            foreach (var g in items.Where(i => !i.IsArtboard).GroupBy(i => i.Folder))
-                LibraryEditor.RemoveRows(g.Key, g.Select(i => i.Id).ToList());
+            // the rows stay: a design brought back from the Recycle Bin shows again by itself (until then it is hidden)
+            QuietWatch();
             RecycleBin.Send(files.Where(File.Exists).ToList());
+            // the .ai designs of artboards go for good (the artboard itself stays and shows as an artboard again)
+            foreach (var g in items.Where(i => i.IsAi && i.Id >= ArtboardStore.FirstId).GroupBy(i => i.Folder))
+                LibraryEditor.RemoveRows(g.Key, g.Select(i => i.Id).ToList());
             foreach (var id in work) Annotations.Delete(id);   // its file is in the Recycle Bin already
         }
         catch (Exception ex) { Dialogs.Error(ex.Message); }

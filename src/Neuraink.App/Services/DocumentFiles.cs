@@ -80,7 +80,11 @@ public static class DocumentFiles
     public sealed record Picture(byte[] Jpeg, int PixelWidth, int PixelHeight, Rect At, double Opacity = 1);
 
     /// <summary>A drawing as it is written: its filled outline and how opaque it shows.</summary>
-    public sealed record Shape(Geometry Outline, double Opacity = 1);
+    public sealed record Shape(Geometry Outline, double Opacity = 1, Color? Fill = null)
+    {
+        /// <summary>Its colour: black (the calligraphy), or the colour of its letter when a picked part is exported.</summary>
+        public Color Ink => Fill ?? Colors.Black;
+    }
 
     private static string Gs(double o) => "GS" + ((int)Math.Round(Math.Clamp(o, 0, 1) * 1000)).ToString(CultureInfo.InvariantCulture);
 
@@ -107,7 +111,8 @@ public static class DocumentFiles
             var pg = PathGeometry.CreateFromGeometry(shape.Outline);
             bool faded = shape.Opacity < 0.999;
             if (faded) { var gs = Gs(shape.Opacity); states.Add(gs); c.Append("q /").Append(gs).Append(" gs\n"); }
-            c.Append("0 0 0 rg\n");
+            var ink = shape.Ink;
+            c.Append(F(ink.R / 255.0)).Append(' ').Append(F(ink.G / 255.0)).Append(' ').Append(F(ink.B / 255.0)).Append(" rg\n");
             AppendPdfPath(c, shape.Outline, height);
             c.Append(pg.FillRule == FillRule.EvenOdd ? "f*\n" : "f\n");
             if (faded) c.Append("Q\n");
@@ -226,7 +231,8 @@ public static class DocumentFiles
                 foreach (var p in pts) d.Append(F(p.X)).Append(',').Append(F(p.Y)).Append(' ');
             }
             var fade = item.Opacity < 0.999 ? $" fill-opacity=\"{F(Math.Clamp(item.Opacity, 0, 1))}\"" : "";
-            sb.Append($"<path fill=\"#000\"{fade} fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
+            var ink = item.Ink;
+            sb.Append($"<path fill=\"#{ink.R:X2}{ink.G:X2}{ink.B:X2}\"{fade} fill-rule=\"{(pg.FillRule == FillRule.EvenOdd ? "evenodd" : "nonzero")}\" d=\"{d.ToString().Trim()}\"/>\n");
         }
         sb.Append("</svg>\n");
         File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
@@ -247,7 +253,7 @@ public static class DocumentFiles
             {
                 bool faded = g.Opacity < 0.999;
                 if (faded) dc.PushOpacity(Math.Clamp(g.Opacity, 0, 1));
-                dc.DrawGeometry(Brushes.Black, null, g.Outline);
+                dc.DrawGeometry(g.Fill is { } f ? new SolidColorBrush(f) : Brushes.Black, null, g.Outline);
                 if (faded) dc.Pop();
             }
             dc.Pop();

@@ -24,9 +24,12 @@ public partial class App : Application
         MainWindow = window;
         AccentService.Apply(ThemeService.Accent, ThemeService.IsLight);
         window.FlowDirection = LanguageService.CurrentFlow;
+        // the screenshot test answers no window by itself (the library's move into folders keeps the old SVGs)
+        MainViewModel.Unattended = e.Args.Contains("--page");
         var vm = new MainViewModel(settings);
         window.DataContext = vm;
         window.Show();
+        if (vm.TakeMigratedText() is { } moved && !MainViewModel.Unattended) Dispatcher.BeginInvoke(() => Dialogs.Info(moved), DispatcherPriority.ContextIdle);
 
         // --page <dashboard|library|annotate|annotate-demo|letters|settings|colorpicker>  (screenshot smoke test)
         var i = Array.IndexOf(e.Args, "--page");
@@ -380,6 +383,30 @@ public partial class App : Application
                     vm.Annotate.AddGuide('v', img.PixelWidth * 0.5);
                     vm.Annotate.UseSelect();
                 }, DispatcherPriority.ContextIdle);
+                break;
+            case "library-folders":
+                // the Gallery in folders: the old layout moved (clean_png … gone), a folder made in Gallery with designs moved in
+                Dispatcher.BeginInvoke(() =>
+                {
+                    Check(!LibraryFolders.NeedsMigration(vm.StyleRoot), "library-folders: the library is still in the old layout");
+                    Check(vm.Library.Items.All(i => !i.Png.Replace('\\', '/').Contains("clean_png/")), "library-folders: a design still in clean_png");
+                    Check(LibraryFolders.SubFolders(vm.StyleRoot, "").Contains(LibraryFolders.DefaultFolder), "library-folders: no Gallery folder");
+                    var made = vm.NewFolder(LibraryFolders.DefaultFolder);
+                    Check(made != null && Directory.Exists(LibraryFolders.Full(vm.StyleRoot, made)), "library-folders: New Folder made nothing");
+                    if (made == null) return;
+                    var fame = LibraryFolders.Join(LibraryFolders.DefaultFolder, "Hall of fame");
+                    if (!Directory.Exists(LibraryFolders.Full(vm.StyleRoot, fame))) made = vm.RenameFolder(made, "Hall of fame") ?? made;
+                    var ids = vm.Library.Items.Where(i => !i.IsArtboard && i.Dir == LibraryFolders.DefaultFolder).Take(3).Select(i => i.Id).ToList();
+                    Check(vm.MoveDesigns(ids, made) == ids.Count, "library-folders: the designs did not move");
+                    Check(ids.All(id => vm.Library.Get(id) is { } it && it.Dir == made && File.Exists(it.PathOf(it.Png))), "library-folders: a moved design lost its picture");
+                    vm.Go(vm.LibraryPage);
+                    vm.LibraryPage.CurrentDir = LibraryFolders.DefaultFolder;
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "letters-search":
+                // the same header on the Letter library: a letter typed in the search box
+                vm.Go(vm.LettersPage);
+                Dispatcher.BeginInvoke(() => vm.LettersPage.Search = vm.Letters.Groups().FirstOrDefault()?.Letter ?? "م", DispatcherPriority.ContextIdle);
                 break;
             case "library-move":
                 // a piece copied to a new style folder, the undo bar; the style folder shown can be switched

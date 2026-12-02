@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.Input;
 using Neuraink.App.Services;
 using Neuraink.Core;
@@ -42,58 +43,113 @@ public sealed partial class AnnotateViewModel
     /// <summary>The name without its "(2)".</summary>
     private static string BaseOf(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"\s*\(\d+\)$", "");
 
-    /// <summary>The artboard in front written into its style folder of the library (.ai, PNG, row); its row is kept up to date.</summary>
+    /// <summary>
+    /// After a save: an artboard goes into its style folder of the library (.ai, picture, row); a design of the library drawn
+    /// over with the brush gets an .ai copy of the drawing beside it ("محمد (2)"). Saved again, the same files are updated.
+    /// </summary>
     private void PublishToLibrary()
     {
-        if (_board is not { Style: { Length: > 0 } style } board || Item == null || Image == null || !_main.Database.Exists) return;
+        if (Item == null || Image == null || !_main.Database.Exists) return;
         try
         {
-            var folder = Path.Combine(_main.Database.LibraryRoot, style);
-            var text = Ann.Text.Trim();
-            var baseName = SafeName(text.Length > 0 ? text : $"NEURAINK {board.Id}");
-            // the name: kept once given (while the text stays the same); else the text, or "text (2)" … when it is taken
-            var name = board.LibraryName;
-            if (name == null || BaseOf(name) != baseName)
-            {
-                if (name != null) RemoveFiles(folder, name);
-                var others = new Library(folder).Items.Where(i => i.Id != board.Id).ToList();
-                name = LibraryEditor.FreeName(baseName, n =>
-                    File.Exists(Path.Combine(folder, "ai", n + ".ai")) || File.Exists(Path.Combine(folder, "clean_png", n + ".png")) ||
-                    (n == baseName && others.Any(i => SafeName(i.Text) == baseName)));
-                board.LibraryName = name;
-                SaveBoard(now: true);
-            }
-            Directory.CreateDirectory(Path.Combine(folder, "ai"));
-            Directory.CreateDirectory(Path.Combine(folder, "clean_png"));
-            var shapes = ShownShapes();
-            DocumentFiles.SaveAi(Path.Combine(folder, "ai", name + ".ai"), shapes, ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package());
-            // the picture of the grid: the drawing, black on white, cut to its ink with a margin
-            var box = Rect.Empty;
-            foreach (var s in shapes) box.Union(s.Outline.Bounds);
-            if (box.IsEmpty) box = new Rect(0, 0, Image.PixelWidth, Image.PixelHeight);
-            else
-            {
-                double pad = Math.Max(24, Math.Max(box.Width, box.Height) * 0.06);
-                box.Inflate(pad, pad);
-                box.Intersect(new Rect(0, 0, Image.PixelWidth, Image.PixelHeight));
-            }
-            DocumentFiles.SavePng(Path.Combine(folder, "clean_png", name + ".png"), shapes, Image.PixelWidth, Image.PixelHeight, 1, transparent: false, crop: box);
-            var row = new Dictionary<string, string>
-            {
-                ["id"] = board.Id.ToString(), ["file"] = $"ai/{name}.ai", ["status"] = "clean", ["text"] = Ann.Text.Trim(),
-                ["clean_png"] = $"clean_png/{name}.png", ["svg"] = "", ["thumb"] = $"clean_png/{name}.png", ["ai"] = $"ai/{name}.ai",
-                ["width"] = ((int)box.Width).ToString(), ["height"] = ((int)box.Height).ToString(), ["note"] = $"artboard #{board.Id}",
-            };
-            if (!LibraryEditor.UpdateRow(folder, board.Id, row)) LibraryEditor.AddRow(folder, row);
-            _main.RefreshLibrary();
+            if (_board != null) PublishBoard(_board);
+            else PublishDrawing(Item);
         }
         catch (Exception ex) { Dialogs.Error(ex.Message); }
     }
 
-    private static void RemoveFiles(string folder, string name)
+    private void PublishBoard(Artboard board)
     {
-        foreach (var rel in new[] { Path.Combine("ai", name + ".ai"), Path.Combine("clean_png", name + ".png") })
-            try { var f = Path.Combine(folder, rel); if (File.Exists(f)) File.Delete(f); } catch { }
+        if (string.IsNullOrEmpty(board.Style)) return;
+        var folder = Path.Combine(_main.Database.LibraryRoot, board.Style);
+        var lib = new Library(folder);
+        var mine = lib.Items.FirstOrDefault(i => i.Id == board.Id);
+        // its folder: where it is already; a new one goes into the Gallery's folder that is open (the same style), else the style folder
+        var dir = mine?.Dir ?? (string.Equals(board.Style, _main.CurrentStyle, StringComparison.OrdinalIgnoreCase) ? _main.LibraryPage.CurrentDir : "");
+        var text = Ann.Text.Trim();
+        var baseName = SafeName(text.Length > 0 ? text : $"NEURAINK {board.Id}");
+        var name = board.LibraryName;
+        if (name == null || BaseOf(name) != baseName)
+        {
+            if (name != null) RemoveFiles(folder, mine?.Dir ?? dir, name);
+            name = FreeIn(folder, dir, baseName, lib.Items.Where(i => i.Id != board.Id));
+            board.LibraryName = name;
+            SaveBoard(now: true);
+        }
+        WriteDesign(folder, dir, name, board.Id, 0, withPictures: true);
+    }
+
+    /// <summary>A design of the library drawn over with the brush: its drawing as an .ai design beside it.</summary>
+    private void PublishDrawing(LibraryItem item)
+    {
+        if (item.IsArtboard || item.Folder.Length == 0 || item.IsAi) return;
+        if (!Ann.Segments.Any(s => s.Brush != null && s.Stroke is { Count: > 0 } && !IsHidden(s))) return;
+        var folder = item.Folder;
+        var lib = new Library(folder);
+        var copy = lib.Items.FirstOrDefault(i => i.SourceId == item.Id);
+        string dir, name;
+        int id;
+        if (copy != null)
+        {
+            dir = copy.Dir;
+            name = Path.GetFileNameWithoutExtension(copy.Ai);
+            id = copy.Id;
+        }
+        else
+        {
+            dir = item.Dir;
+            var text = item.Text.Trim();
+            name = FreeIn(folder, dir, SafeName(text.Length > 0 ? text : $"NEURAINK {item.Id}"), lib.Items.Where(i => i.Id != item.Id).Append(item));
+            id = LibraryEditor.NextId(folder, _main.Database.UsedIds());
+        }
+        WriteDesign(folder, dir, name, id, item.Id, withPictures: false);
+    }
+
+    /// <summary>The text when it is free in the folder (and no other design has it), else "text (2)", "text (3)" …</summary>
+    private static string FreeIn(string folder, string dir, string baseName, IEnumerable<LibraryItem> others)
+    {
+        var all = others.ToList();
+        return LibraryEditor.FreeName(baseName, n =>
+            File.Exists(LibraryFolders.Full(folder, LibraryFolders.Join(dir, n + ".ai"))) ||
+            File.Exists(LibraryFolders.Full(folder, LibraryFolders.Join(dir, n + ".png"))) ||
+            (n == baseName && all.Any(i => SafeName(i.Text) == baseName)));
+    }
+
+    /// <summary>The .ai document and the picture of the grid (the drawing, black on white, cut to its ink) in a folder, and the row.</summary>
+    private void WriteDesign(string folder, string dir, string name, int id, int source, bool withPictures)
+    {
+        _main.QuietWatch(5);
+        var full = LibraryFolders.Full(folder, dir);
+        Directory.CreateDirectory(full);
+        var shapes = ShownShapes();
+        string aiRel = LibraryFolders.Join(dir, name + ".ai"), pngRel = LibraryFolders.Join(dir, name + ".png");
+        DocumentFiles.SaveAi(LibraryFolders.Full(folder, aiRel), shapes, withPictures ? ShownPictures() : new List<DocumentFiles.Picture>(), Image!.PixelWidth, Image.PixelHeight, Package());
+        var box = Rect.Empty;
+        foreach (var s in shapes) box.Union(s.Outline.Bounds);
+        if (box.IsEmpty) box = new Rect(0, 0, Image.PixelWidth, Image.PixelHeight);
+        else
+        {
+            double pad = Math.Max(24, Math.Max(box.Width, box.Height) * 0.06);
+            box.Inflate(pad, pad);
+            box.Intersect(new Rect(0, 0, Image.PixelWidth, Image.PixelHeight));
+        }
+        DocumentFiles.SavePng(LibraryFolders.Full(folder, pngRel), shapes, Image.PixelWidth, Image.PixelHeight, 1, transparent: false, crop: box);
+        var row = new Dictionary<string, string>
+        {
+            ["id"] = id.ToString(), ["file"] = aiRel, ["status"] = "clean", ["text"] = Ann.Text.Trim(),
+            ["clean_png"] = pngRel, ["svg"] = "", ["thumb"] = pngRel, ["ai"] = aiRel, ["source"] = source > 0 ? source.ToString() : "",
+            ["width"] = ((int)box.Width).ToString(), ["height"] = ((int)box.Height).ToString(),
+            ["note"] = source > 0 ? $"drawn over #{source}" : $"artboard #{id}",
+        };
+        if (!LibraryEditor.UpdateRow(folder, id, row)) LibraryEditor.AddRow(folder, row);
+        _main.RefreshLibrary();
+        _main.QuietWatch(3);
+    }
+
+    private static void RemoveFiles(string folder, string dir, string name)
+    {
+        foreach (var rel in new[] { LibraryFolders.Join(dir, name + ".ai"), LibraryFolders.Join(dir, name + ".png") })
+            try { var f = LibraryFolders.Full(folder, rel); if (File.Exists(f)) File.Delete(f); } catch { }
     }
 
     /// <summary>File ▸ Change style…: the artboard's piece moves to another style folder of the library.</summary>
@@ -107,8 +163,9 @@ public sealed partial class AnnotateViewModel
         if (_board.Style is { Length: > 0 } old && _board.LibraryName is { } name)
         {
             var folder = Path.Combine(_main.Database.LibraryRoot, old);
+            var was = new Library(folder).Items.FirstOrDefault(i => i.Id == _board.Id);
             LibraryEditor.RemoveRows(folder, [_board.Id]);
-            RemoveFiles(folder, name);
+            RemoveFiles(folder, was?.Dir ?? "", name);
         }
         _board.Style = pick;
         _board.LibraryName = null;

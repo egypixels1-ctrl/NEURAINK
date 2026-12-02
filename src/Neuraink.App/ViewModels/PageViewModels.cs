@@ -70,6 +70,29 @@ public sealed partial class DashboardViewModel(MainViewModel main) : ObservableO
 }
 
 // ====================================================================== Library
+/// <summary>A folder of the Gallery (a real folder of the style folder): its name, how many designs are in it.</summary>
+public sealed partial class FolderTile : ObservableObject
+{
+    public required string Dir { get; init; }
+    public string Name => System.IO.Path.GetFileName(Dir);
+    public required int Count { get; init; }
+    public string CountText => Loc.F(Count == 1 ? "Lib.CountOne" : "Lib.Count", Count.ToString("N0"));
+    /// <summary>Its name being typed (a new folder, or Rename / F2).</summary>
+    [ObservableProperty] private bool _isEditing;
+    [ObservableProperty] private string _editName = "";
+    /// <summary>Designs are dragged over it.</summary>
+    [ObservableProperty] private bool _isDropTarget;
+}
+
+/// <summary>A part of the path over the grid (Diwani › Gallery › Hall of fame); a click goes back to it.</summary>
+public sealed partial class CrumbItem : ObservableObject
+{
+    public required string Dir { get; init; }
+    public required string Title { get; init; }
+    public bool IsLast { get; init; }
+    [ObservableProperty] private bool _isDropTarget;
+}
+
 public sealed partial class LibraryTile : ObservableObject
 {
     public required LibraryItem Item { get; init; }
@@ -88,6 +111,8 @@ public sealed partial class LibraryTile : ObservableObject
     };
     public bool IsDone => State is "done" or "partial";
     public bool IsRejected => State == "rejected";
+    /// <summary>The design that opens: an .ai copy of a drawing opens the design it was drawn over.</summary>
+    public int OpenId => Item.SourceId > 0 ? Item.SourceId : Item.Id;
     [ObservableProperty] private BitmapSource? _image;
     /// <summary>Ticked for removing several pieces at once.</summary>
     [ObservableProperty] private bool _isSelected;
@@ -101,6 +126,13 @@ public sealed partial class LibraryViewModel : ObservableObject
     private CancellationTokenSource? _loading;
 
     public ObservableCollection<LibraryTile> Tiles { get; } = [];
+    /// <summary>The folders of the folder open (shown before the designs, like Explorer).</summary>
+    public ObservableCollection<FolderTile> Folders { get; } = [];
+    /// <summary>The path over the grid: the style, then each folder.</summary>
+    public ObservableCollection<CrumbItem> Crumbs { get; } = [];
+    /// <summary>The folder of the Gallery open, relative to the style folder ("" = the style folder).</summary>
+    [ObservableProperty] private string _currentDir = "";
+    [ObservableProperty] private bool _hasFolders;
     [ObservableProperty] private string _search = "";
     [ObservableProperty] private string _filter = "all";        // all | todo | done | rejected
     [ObservableProperty] private bool _singleWord;
@@ -131,6 +163,10 @@ public sealed partial class LibraryViewModel : ObservableObject
     partial void OnSingleWordChanged(bool value) => Reload();
     partial void OnOnlyAiChanged(bool value) => Reload();
     partial void OnSortIndexChanged(int value) => Reload();
+    partial void OnCurrentDirChanged(string value) { ScrollOffset = 0; Reload(); }
+
+    /// <summary>A search or a filter shows the designs of the folder open and of every folder inside it, without the folders.</summary>
+    private bool Flat => (Search ?? "").Trim().Length > 0 || Filter != "all" || SingleWord || OnlyAi;
 
     public void Reload()
     {
@@ -139,8 +175,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         var lib = _main.Library;
         LibraryMissing = !lib.Found;
         var q = (Search ?? "").Trim();
-        // the artboards not saved into a style yet (handwritten pieces) first, then the library (the saved ones are its "ai" pieces)
-        IEnumerable<LibraryItem> items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style)).Select(_main.Artboards.ToItem).Concat(lib.Items);
+        var dir = CurrentDir ?? "";
+        if (dir.Length > 0 && lib.Found && !System.IO.Directory.Exists(LibraryFolders.Full(lib.Folder, dir))) { CurrentDir = ""; return; }   // the folder went (in Explorer)
+        bool flat = Flat;
+        // the artboards not saved into a style yet (handwritten designs) at the top of the style; the rest by folder
+        IEnumerable<LibraryItem> items = lib.Items.Where(i => flat ? i.Dir == dir || dir.Length == 0 || i.Dir.StartsWith(dir + "/", StringComparison.Ordinal) : i.Dir == dir);
+        if (dir.Length == 0) items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style)).Select(_main.Artboards.ToItem).Concat(items);
         if (q.Length > 0) items = items.Where(i => i.Text.Contains(q, StringComparison.Ordinal) || i.File.Contains(q, StringComparison.OrdinalIgnoreCase));
         if (SingleWord) items = items.Where(i => i.Words == 1);
         if (OnlyAi) items = items.Where(i => i.IsAi);
@@ -160,8 +200,24 @@ public sealed partial class LibraryViewModel : ObservableObject
             _ => items.OrderBy(i => i.Text, Arabic.Alphabetical).ThenBy(i => i.Id),   // ا … ي (أ إ آ under ا)
         };
         _matches = items.ToList();
-        CountText = Loc.F("Lib.Count", _matches.Count.ToString("N0"));
-        IsEmpty = lib.Found && _matches.Count == 0;
+        // the folders of this folder (not while searching), and the path over the grid
+        Folders.Clear();
+        if (!flat && lib.Found)
+            foreach (var f in LibraryFolders.SubFolders(lib.Folder, dir))
+            {
+                var fd = LibraryFolders.Join(dir, f);
+                Folders.Add(new FolderTile { Dir = fd, Count = LibraryFolders.CountIn(lib.Items, fd) });
+            }
+        HasFolders = Folders.Count > 0;
+        Crumbs.Clear();
+        Crumbs.Add(new CrumbItem { Dir = "", Title = MainViewModel.StyleDisplay(_main.CurrentStyle), IsLast = dir.Length == 0 });
+        var parts = dir.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (int k = 0; k < parts.Length; k++)
+            Crumbs.Add(new CrumbItem { Dir = string.Join("/", parts.Take(k + 1)), Title = parts[k], IsLast = k == parts.Length - 1 });
+        int count = flat ? _matches.Count : LibraryFolders.CountIn(lib.Items, dir) + (dir.Length == 0 ? _matches.Count(i => i.IsArtboard) : 0);
+        if (dir.Length == 0 && !flat) count = lib.Items.Count + _matches.Count(i => i.IsArtboard);
+        CountText = Loc.F(count == 1 ? "Lib.CountOne" : "Lib.Count", count.ToString("N0"));
+        IsEmpty = lib.Found && _matches.Count == 0 && Folders.Count == 0;
         Tiles.Clear();
         SelectedCount = 0;
         _loading?.Cancel();
@@ -178,7 +234,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         var lib = _main.Library;
         foreach (var it in page)
         {
-            var tile = new LibraryTile { Item = it, State = _main.Annotations.State(it.Id) };
+            var tile = new LibraryTile { Item = it, State = _main.Annotations.State(it.SourceId > 0 ? it.SourceId : it.Id) };
             tile.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryTile.IsSelected)) SelectedCount = Tiles.Count(t => t.IsSelected); };
             Tiles.Add(tile);
             var path = lib.FullPath(it.Png);
@@ -200,10 +256,84 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (tile == null) return;
         if (HasSelection) { tile.IsSelected = !tile.IsSelected; return; }
         bool ctrl = (System.Windows.Input.Keyboard.Modifiers & System.Windows.Input.ModifierKeys.Control) != 0;
-        _main.OpenAnnotate(tile.Item.Id, newTab: ctrl);
+        _main.OpenAnnotate(tile.OpenId, newTab: ctrl);
     }
 
-    [RelayCommand] private void OpenNewTab(LibraryTile? tile) { if (tile != null) _main.OpenAnnotate(tile.Item.Id, newTab: true); }
+    [RelayCommand] private void OpenNewTab(LibraryTile? tile) { if (tile != null) _main.OpenAnnotate(tile.OpenId, newTab: true); }
+
+    // ---- the folders of the Gallery (real folders on the disk, kept in step)
+    [RelayCommand] private void OpenFolder(FolderTile? f) { if (f != null && !f.IsEditing) CurrentDir = f.Dir; }
+    [RelayCommand] private void GoTo(CrumbItem? c) { if (c != null) CurrentDir = c.Dir; }
+
+    /// <summary>One folder up (the mouse's back button / Alt+← in the Gallery, Backspace).</summary>
+    public bool Up()
+    {
+        if (string.IsNullOrEmpty(CurrentDir)) return false;
+        CurrentDir = CurrentDir.Contains('/') ? CurrentDir[..CurrentDir.LastIndexOf('/')] : "";
+        return true;
+    }
+
+    /// <summary>Right click on the grid ▸ New Folder: made at once, its name ready to type.</summary>
+    [RelayCommand]
+    private void NewFolder()
+    {
+        if (!_main.Library.Found) return;
+        if (Flat) { Search = ""; Filter = "all"; SingleWord = false; OnlyAi = false; }
+        var made = _main.NewFolder(CurrentDir ?? "");
+        if (made == null) return;
+        Reload();
+        if (Folders.FirstOrDefault(f => f.Dir == made) is { } tile) { tile.EditName = tile.Name; tile.IsEditing = true; }
+    }
+
+    [RelayCommand] private void RenameFolder(FolderTile? f) { if (f != null) { foreach (var x in Folders) x.IsEditing = false; f.EditName = f.Name; f.IsEditing = true; } }
+
+    /// <summary>The name typed (Enter); Esc keeps the old one.</summary>
+    public void CommitFolderName(FolderTile f, bool keep)
+    {
+        if (!f.IsEditing) return;
+        f.IsEditing = false;
+        var name = (f.EditName ?? "").Trim();
+        if (keep && name.Length > 0 && name != f.Name) _main.RenameFolder(f.Dir, name);
+        Reload();
+    }
+
+    [RelayCommand] private void DeleteFolder(FolderTile? f) { if (f != null && _main.DeleteFolder(f.Dir)) Reload(); }
+    [RelayCommand] private void ShowFolderInExplorer(FolderTile? f) => _main.ShowInExplorer(f?.Dir ?? CurrentDir ?? "");
+
+    /// <summary>Designs dropped on a folder (or on a part of the path): the ticked ones, or the one dragged.</summary>
+    public void DropDesigns(IReadOnlyCollection<int> ids, string targetDir)
+    {
+        var from = ids.Select(id => _main.Library.Get(id)).Where(i => i != null).GroupBy(i => i!.Dir).ToDictionary(g => g.Key, g => g.Select(i => i!.Id).ToList());
+        int n = _main.MoveDesigns(ids, targetDir);
+        if (n == 0) return;
+        var where = string.IsNullOrEmpty(targetDir) ? MainViewModel.StyleDisplay(_main.CurrentStyle) : System.IO.Path.GetFileName(targetDir);
+        OfferUndo(Loc.F("Folders.Moved", n, where), () => { foreach (var (dir, list) in from) _main.MoveDesigns(list, dir); });
+    }
+
+    public void DropFolder(string dir, string targetDir) { if (_main.MoveFolder(dir, targetDir)) Reload(); }
+
+    /// <summary>The designs a drag carries: the ticked ones when it starts on a ticked one, else that one.</summary>
+    public List<int> DragIds(LibraryTile t)
+    {
+        var list = t.IsSelected ? Tiles.Where(x => x.IsSelected).ToList() : new List<LibraryTile> { t };
+        return list.Where(x => !x.IsArtboard).Select(x => x.Item.Id).ToList();
+    }
+
+    // ---- Ctrl+X, then Ctrl+V in another folder: the designs move there
+    private List<int> _cut = [];
+    public bool CutSelected()
+    {
+        _cut = Tiles.Where(t => t.IsSelected && !t.IsArtboard).Select(t => t.Item.Id).ToList();
+        return _cut.Count > 0;
+    }
+
+    public bool PasteCut()
+    {
+        if (_cut.Count == 0) return false;
+        DropDesigns(_cut, CurrentDir ?? "");
+        _cut = [];
+        return true;
+    }
     [RelayCommand] private void ClearSelection() { foreach (var t in Tiles) t.IsSelected = false; }
 
     /// <summary>Removes the ticked pieces (or this one): to the Recycle Bin, with their SVG and thumbnail.</summary>
@@ -311,14 +441,22 @@ public sealed partial class LettersViewModel(MainViewModel main) : ObservableObj
     [ObservableProperty] private bool _isEmpty = true;
     [ObservableProperty] private string _outdatedText = "";
     [ObservableProperty] private bool _hasOutdated;
+    /// <summary>A letter typed (م), or its name: only its card shows.</summary>
+    [ObservableProperty] private string _search = "";
+    [ObservableProperty] private string _countText = "";
+    partial void OnSearchChanged(string value) => Refresh();
 
     public void Refresh()
     {
         var keep = Selected?.Letter;
         Cards.Clear();
         Selected = null;
-        foreach (var g in main.Letters.Groups())
+        var q = (Search ?? "").Trim();
+        var groups = main.Letters.Groups();
+        CountText = Loc.F("Let.CountN", groups.Sum(g => g.Samples.Count).ToString("N0"));
+        foreach (var g in groups)
         {
+            if (q.Length > 0 && !q.Contains(g.Letter, StringComparison.Ordinal) && !g.Letter.Contains(q, StringComparison.Ordinal)) continue;
             var card = new LetterCard { Group = g };
             Cards.Add(card);
             var paths = g.Samples.Take(6).ToList();

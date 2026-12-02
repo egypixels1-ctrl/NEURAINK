@@ -29,6 +29,10 @@ public sealed class LibraryItem
     /// <summary>A piece written on an artboard and saved into the library: its .ai document (relative to the style folder).</summary>
     public string Ai { get; init; } = "";
     public bool IsAi => Ai.Length > 0;
+    /// <summary>The .ai copy of a drawing made over another design of the library: that design's id (it opens instead); 0 otherwise.</summary>
+    public int SourceId { get; init; }
+    /// <summary>The folder of the design in the Gallery, relative to its style folder ("" = the style folder itself; "Gallery/Hall of fame").</summary>
+    public string Dir => LibraryFolders.DirOf(Png);
 }
 
 /// <summary>Reads the library folder (report.csv + clean_png / svg / thumbs).</summary>
@@ -42,6 +46,9 @@ public sealed class Library
 
     private readonly Dictionary<int, LibraryItem> _byId;
 
+    /// <summary>Designs whose picture is not on the disk (in the Recycle Bin, moved away) are left out (set by the program; tests read every row).</summary>
+    public static bool HideMissing { get; set; }
+
     public Library(string folder)
     {
         Folder = folder ?? "";
@@ -54,6 +61,7 @@ public sealed class Library
             catch { Found = false; }
         }
         foreach (var i in items) i.Folder = Folder;
+        if (HideMissing) items = items.Where(i => System.IO.File.Exists(i.PathOf(i.Png))).ToList();
         var freq = items.GroupBy(i => i.Text).ToDictionary(g => g.Key, g => g.Count());
         foreach (var i in items) i.Freq = freq[i.Text];
         Items = items;
@@ -83,6 +91,7 @@ public sealed class Library
                 Id = id, Text = Get(r, "text").Trim(), File = Get(r, "file"), Status = status, Tier = Get(r, "tier"),
                 Png = png.Replace('\\', '/'), Svg = Get(r, "svg").Replace('\\', '/'), Thumb = Get(r, "thumb").Replace('\\', '/'),
                 Ai = Get(r, "ai").Replace('\\', '/'),
+                SourceId = int.TryParse(Get(r, "source"), out var src) ? src : 0,
             });
         }
         return list;
@@ -242,7 +251,7 @@ public static class LibraryEditor
         return before - rows.Count;
     }
 
-    private static void Write(string folder, List<string[]> rows)
+    public static void Write(string folder, List<string[]> rows)
     {
         var sb = new StringBuilder();
         rows[0] = rows[0].Select(h => h.TrimStart('\uFEFF')).ToArray();

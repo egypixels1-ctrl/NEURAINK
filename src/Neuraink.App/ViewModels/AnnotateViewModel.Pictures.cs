@@ -85,17 +85,19 @@ public sealed partial class AnnotateViewModel
     /// A picture placed on the artboard, like Place in Illustrator: at its own size (only a picture larger than the page is
     /// fitted), each new one a little apart from the last, then picked with the Selection tool.
     /// </summary>
-    public void SetReference(string file)
+    public void SetReference(string file, Point? at = null, bool checkpoint = true, bool keepPicked = false)
     {
         if (_board == null) return;
         var img = Images.Load(file);
-        if (img == null) { Dialogs.Error(Loc.T("Board.BadPicture")); return; }
-        Checkpoint();
+        if (img == null) { Dialogs.Error(Loc.T("Board.BadPicture") + "\n" + Path.GetFileName(file)); return; }
+        if (checkpoint) Checkpoint();
         double sc = Math.Min(1, Math.Min(_board.Width * 0.9 / img.PixelWidth, _board.Height * 0.9 / img.PixelHeight));
         double w = img.PixelWidth * sc, h = img.PixelHeight * sc;
         double step = 40 * Pictures.Count;
         double x = Math.Clamp((_board.Width - w) / 2 + step, 0, Math.Max(0, _board.Width - w));
         double y = Math.Clamp((_board.Height - h) / 2 + step, 0, Math.Max(0, _board.Height - h));
+        // dropped from Explorer: its middle where it was let go
+        if (at is { } c) { x = c.X - w / 2; y = c.Y - h / 2; }
         var data = new RefPicture { File = file, X = x, Y = y, Scale = sc, Name = Path.GetFileNameWithoutExtension(file), Layer = CurrentLayerId };
         _board.Pictures.Add(data);
         var pic = new PlacedPicture { Data = data, Image = img };
@@ -108,11 +110,23 @@ public sealed partial class AnnotateViewModel
         EditMode = "select";
         Selection.Clear();
         SelectedOrder = 0;
-        PictureSelection.Clear();
+        if (!keepPicked) PictureSelection.Clear();
         PictureSelection.Add(pic);
         NotifyModeButtons();
         Redraw?.Invoke();
         LayersChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Pictures dragged from the Desktop (or any folder) and let go on the artboard: placed where they were let go, each a
+    /// little apart from the one before, all picked; one step of Ctrl+Z takes them all back.
+    /// </summary>
+    public void DropPictures(IReadOnlyList<string> files, Point at)
+    {
+        if (_board == null || files.Count == 0) return;
+        Checkpoint();
+        PictureSelection.Clear();
+        for (int i = 0; i < files.Count; i++) SetReference(files[i], at + new Vector(40 * i, 40 * i), checkpoint: false, keepPicked: true);
     }
 
     /// <summary>The picture button of the panel: the pictures picked with the Selection tool.</summary>

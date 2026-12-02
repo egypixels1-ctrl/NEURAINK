@@ -259,10 +259,10 @@ public class LibraryStylesTests
             db.CreateMissing();
             var legacy = Path.Combine(root, "diwani");
             LibraryEditor.AddRow(legacy, new Dictionary<string, string> { ["id"] = "5", ["text"] = "محمد", ["status"] = "clean", ["clean_png"] = "clean_png/00005.png" });
-            Assert.Equal(["diwani"], db.MoveLegacyStyles());
+            Assert.Equal(new[] { "diwani" }, db.MoveLegacyStyles());
             Assert.False(Directory.Exists(legacy));
             var lib = Path.Combine(db.LibraryRoot, "diwani");
-            Assert.Equal(["diwani"], db.Styles());
+            Assert.Equal(new[] { "diwani" }, db.Styles());
             // a new column (hash) is added to the report; older rows get it empty
             LibraryEditor.AddRow(lib, new Dictionary<string, string> { ["id"] = "6", ["text"] = "علي", ["status"] = "clean", ["clean_png"] = "clean_png/00006.png", ["hash"] = "abc" });
             Assert.Equal(["abc"], LibraryEditor.Column(lib, "hash"));
@@ -533,5 +533,81 @@ public class LibraryAiTests
         Assert.Equal("محمد (2)", back.LibraryName);
         Assert.Equal(0.4, back.Pictures[0].Opacity);
         Assert.Equal(0.4, back.Pictures[0].Copy().Opacity);
+    }
+
+    private static string TempDir()
+    {
+        var d = Path.Combine(Path.GetTempPath(), "neuraink-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(d);
+        return d;
+    }
+
+    private static void Touch(string root, string rel)
+    {
+        var f = Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(f)!);
+        File.WriteAllText(f, "x");
+    }
+
+    [Fact]
+    public void ReportMovedByHandIsLiftedThenMigratedIntoFolders()
+    {
+        var lib = TempDir();
+        try
+        {
+            // what the user did: everything of diwani moved into diwani\Gallery, report.csv with it
+            var style = Path.Combine(lib, "diwani");
+            var gallery = Path.Combine(style, "Gallery");
+            Directory.CreateDirectory(gallery);
+            Touch(gallery, "clean_png/1_a.png"); Touch(gallery, "svg/1_a.svg"); Touch(gallery, "thumbs/1_a.jpg");
+            LibraryEditor.AddRow(gallery, new Dictionary<string, string> { ["id"] = "1", ["text"] = "a", ["status"] = "clean", ["clean_png"] = "clean_png/1_a.png", ["svg"] = "svg/1_a.svg", ["thumb"] = "thumbs/1_a.jpg" });
+            Directory.CreateDirectory(Path.Combine(style, "Hall of fame"));
+
+            Assert.Equal(new[] { "diwani" }, LibraryFolders.LiftReports(lib));
+            Assert.True(File.Exists(Path.Combine(style, "report.csv")));
+            Assert.True(LibraryFolders.NeedsMigration(style));
+            Assert.Equal(1, LibraryFolders.CountSvgs(style));
+            Assert.Equal(1, LibraryFolders.Migrate(style, deleteSvgs: true));
+            Assert.False(LibraryFolders.NeedsMigration(style));
+            var item = new Library(style).Get(1)!;
+            Assert.Equal("Gallery/1_a.png", item.Png);
+            Assert.Equal("Gallery", item.Dir);
+            Assert.True(File.Exists(Path.Combine(gallery, "1_a.png")));
+            Assert.True(File.Exists(Path.Combine(gallery, ".neuraink", "1_a.jpg")));
+            Assert.False(File.Exists(Path.Combine(gallery, "svg", "1_a.svg")));
+            Assert.Equal(new[] { "Gallery", "Hall of fame" }, LibraryFolders.SubFolders(style, ""));
+        }
+        finally { try { Directory.Delete(lib, true); } catch { } }
+    }
+
+    [Fact]
+    public void DesignsMoveBetweenFoldersAndAreFoundAgainWhenMovedByHand()
+    {
+        var style = TempDir();
+        try
+        {
+            Touch(style, "Gallery/a.png"); Touch(style, "Gallery/.neuraink/a.jpg");
+            LibraryEditor.AddRow(style, new Dictionary<string, string> { ["id"] = "1", ["text"] = "a", ["status"] = "clean", ["clean_png"] = "Gallery/a.png", ["thumb"] = "Gallery/.neuraink/a.jpg" });
+            var fame = LibraryFolders.CreateFolder(style, "Gallery", "Hall of fame");
+            Assert.Equal("Gallery/Hall of fame", fame);
+            Assert.Equal(1, LibraryFolders.MoveDesigns(style, [1], fame));
+            Assert.Equal("Gallery/Hall of fame/a.png", new Library(style).Get(1)!.Png);
+            Assert.True(File.Exists(Path.Combine(style, "Gallery", "Hall of fame", ".neuraink", "a.jpg")));
+
+            // renamed in the program: the report follows
+            Assert.Equal("Gallery/Best", LibraryFolders.RenameFolder(style, fame, "Best"));
+            Assert.Equal("Gallery/Best/a.png", new Library(style).Get(1)!.Png);
+
+            // moved by hand in Explorer: found again by its name, its thumbnail brought beside it
+            Directory.CreateDirectory(Path.Combine(style, "Other"));
+            File.Move(Path.Combine(style, "Gallery", "Best", "a.png"), Path.Combine(style, "Other", "a.png"));
+            Assert.Equal(1, LibraryFolders.Sync(style));
+            var it = new Library(style).Get(1)!;
+            Assert.Equal("Other/a.png", it.Png);
+            Assert.Equal("Other/.neuraink/a.jpg", it.Thumb);
+            Assert.Equal(1, LibraryFolders.CountIn(new Library(style).Items, "Other"));
+            Assert.Null(LibraryFolders.MoveFolder(style, "Gallery", "Gallery/Best"));   // not into itself
+        }
+        finally { try { Directory.Delete(style, true); } catch { } }
     }
 }

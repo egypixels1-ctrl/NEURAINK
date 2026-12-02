@@ -8,8 +8,8 @@ namespace Neuraink.App.Services;
 
 /// <summary>
 /// A picture added to the library by the user: cleaned to pure black on pure white (whatever it was: grey edges,
-/// transparency, light ink on dark), cropped with a margin like the triage, saved as clean_png\00042_text.png, traced to
-/// svg\00042_text.svg, a thumbnail in thumbs\, and a row in report.csv.
+/// transparency, light ink on dark), cropped with a margin like the triage, saved as &lt;folder&gt;\text.png (no SVG any more),
+/// a thumbnail in &lt;folder&gt;\.neuraink\, and a row in report.csv.
 /// </summary>
 public static class PieceImporter
 {
@@ -28,7 +28,7 @@ public static class PieceImporter
     /// Adds one picture. Throws with a readable message when it cannot be used, and <see cref="DuplicateException"/> when the
     /// same ink is in the library already (<paramref name="knownHashes"/>; the new hash is added to it).
     /// </summary>
-    public static Added Import(string file, string libraryFolder, IEnumerable<int> usedIds, ISet<string>? knownHashes = null)
+    public static Added Import(string file, string libraryFolder, IEnumerable<int> usedIds, ISet<string>? knownHashes = null, string dir = "")
     {
         var text = LibraryEditor.CleanName(Path.GetFileNameWithoutExtension(file));
         if (text.Length == 0) throw new InvalidOperationException(Loc.T("Lib.NoName"));
@@ -39,29 +39,31 @@ public static class PieceImporter
         var hash = InkHash(ink, w, h);
         if (knownHashes != null && !knownHashes.Add(hash)) throw new DuplicateException(Loc.T("Lib.Duplicate"));
 
-        Directory.CreateDirectory(libraryFolder);
-        foreach (var d in new[] { "clean_png", "svg", "thumbs" }) Directory.CreateDirectory(Path.Combine(libraryFolder, d));
+        // into the folder of the Gallery that is open: the picture beside the others, its thumbnail in the hidden .neuraink
+        // (no SVG any more: the drawings made in the program are saved as .ai)
+        var folder = LibraryFolders.Full(libraryFolder, dir);
+        var data = Path.Combine(folder, LibraryFolders.DataDir);
+        Directory.CreateDirectory(folder);
+        LibraryFolders.HideData(data);
         int id = LibraryEditor.NextId(libraryFolder, usedIds);
         var name = LibraryEditor.BaseName(id, text);
-        string png = $"clean_png/{name}.png", svg = $"svg/{name}.svg", thumb = $"thumbs/{name}.jpg";
+        string png = LibraryFolders.Join(dir, name + ".png"), thumb = LibraryFolders.Join(LibraryFolders.Join(dir, LibraryFolders.DataDir), name + ".jpg");
 
         var clean = ToBitmap(ink, w, h);
-        Save(new PngBitmapEncoder(), clean, Path.Combine(libraryFolder, "clean_png", name + ".png"));
-        File.WriteAllText(Path.Combine(libraryFolder, "svg", name + ".svg"), Tracer.ToSvg(ink, w, h), new System.Text.UTF8Encoding(false));
+        Save(new PngBitmapEncoder(), clean, Path.Combine(folder, name + ".png"));
         double s = Math.Min(1, ThumbSide / (double)Math.Max(w, h));
         var small = new TransformedBitmap(clean, new ScaleTransform(s, s));
-        Save(new JpegBitmapEncoder { QualityLevel = 85 }, small, Path.Combine(libraryFolder, "thumbs", name + ".jpg"));
+        Save(new JpegBitmapEncoder { QualityLevel = 85 }, small, Path.Combine(data, name + ".jpg"));
 
         LibraryEditor.AddRow(libraryFolder, new Dictionary<string, string>
         {
             ["id"] = id.ToString(), ["file"] = file, ["folder"] = "NEURAINK", ["status"] = "clean", ["text"] = text,
             ["width"] = w.ToString(), ["height"] = h.ToString(),
-            ["clean_png"] = png, ["svg"] = svg, ["thumb"] = thumb,
+            ["clean_png"] = png, ["svg"] = "", ["thumb"] = thumb,
             ["note"] = "added " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
             ["hash"] = hash,
         });
-        return new Added(id, hash, [Path.Combine(libraryFolder, "clean_png", name + ".png"), Path.Combine(libraryFolder, "svg", name + ".svg"),
-            Path.Combine(libraryFolder, "thumbs", name + ".jpg")]);
+        return new Added(id, hash, [Path.Combine(folder, name + ".png"), Path.Combine(data, name + ".jpg")]);
     }
 
     /// <summary>The fingerprint of the ink (its size and every pixel): the same picture gives the same hash, whatever its name.</summary>

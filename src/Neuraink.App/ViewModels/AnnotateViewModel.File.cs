@@ -15,6 +15,19 @@ public sealed partial class AnnotateViewModel
         DrawOrder().Where(s => s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
                    .Select(s => new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
 
+    /// <summary>
+    /// File ▸ Export with something picked (Ctrl+A …): only the picked drawings, each in the colour of its letter as it shows on
+    /// the artboard (to show how the letters were cut); with nothing picked, everything in black.
+    /// </summary>
+    private List<DocumentFiles.Shape> PickedShapes()
+    {
+        var picked = new HashSet<Segment>();
+        if (IsSelectMode) picked.UnionWith(Selection);
+        else if (SelectedStroke is { } s1) picked.Add(s1);
+        return DrawOrder().Where(s => picked.Contains(s) && s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
+                          .Select(s => new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
+    }
+
     /// <summary>The pictures shown, for the PDF part of a document (a library piece's own picture under them).</summary>
     private List<DocumentFiles.Picture> ShownPictures()
     {
@@ -100,7 +113,8 @@ public sealed partial class AnnotateViewModel
     public void Export(string? format = null)
     {
         if (Item == null || Image == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
-        var shapes = ShownShapes();
+        var picked = PickedShapes();
+        var shapes = picked.Count > 0 ? picked : ShownShapes();
         if (shapes.Count == 0) { ShowToast(Loc.T("Pdf.Nothing")); return; }
         var formats = new[] { "png", "svg", "pdf" };
         var last = format ?? _main.Settings.ExportFormat;
