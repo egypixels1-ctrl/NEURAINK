@@ -783,7 +783,7 @@
                                 </Button>
                                 <StackPanel Orientation="Horizontal">
                                     <RadioButton x:Name="SwatchesTab" Content="{DynamicResource Color.Swatches}" GroupName="colorTab" IsChecked="True" Style="{StaticResource PanelTab}" Checked="OnColorTab" />
-                                    <RadioButton x:Name="ColorTab" Content="{DynamicResource Color.Title}" GroupName="colorTab" Style="{StaticResource PanelTab}" Checked="OnColorTab" />
+                                    <RadioButton x:Name="ColorTab" Content="{DynamicResource Color.Tab}" GroupName="colorTab" Style="{StaticResource PanelTab}" Checked="OnColorTab" />
                                 </StackPanel>
                             </DockPanel>
                             <!-- Swatches: None, White, Black, then one's own (+ adds the colour in front, the bin removes the one picked) -->

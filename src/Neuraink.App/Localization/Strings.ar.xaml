@@ -464,4 +464,5 @@
     <sys:String x:Key="Color.DeleteSwatch">حذف اللون المحدد</sys:String>
     <sys:String x:Key="Color.DefaultTip">التعبئة والحد الافتراضيان (D)</sys:String>
     <sys:String x:Key="Color.SwapTip">تبديل التعبئة والحد (Shift+X)</sys:String>
+    <sys:String x:Key="Color.Tab">Color</sys:String>
 </ResourceDictionary>

@@ -464,4 +464,5 @@
     <sys:String x:Key="Color.DeleteSwatch">Delete the swatch picked</sys:String>
     <sys:String x:Key="Color.DefaultTip">Default fill and stroke (D)</sys:String>
     <sys:String x:Key="Color.SwapTip">Swap fill and stroke (Shift+X)</sys:String>
+    <sys:String x:Key="Color.Tab">Color</sys:String>
 </ResourceDictionary>
