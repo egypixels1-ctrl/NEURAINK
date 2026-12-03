@@ -32,6 +32,11 @@ public sealed partial class LayerRow : ObservableObject
     [ObservableProperty] private bool _expanded = true;
     /// <summary>The layer new drawings go to.</summary>
     [ObservableProperty] private bool _current;
+    /// <summary>A row dragged over this one: the thin line above / below it, or a frame (into a layer or a group).</summary>
+    [ObservableProperty] private bool _dropAbove;
+    [ObservableProperty] private bool _dropBelow;
+    [ObservableProperty] private bool _dropInto;
+    public bool IsGroup => Kind == "group";
 }
 
 /// <summary>
@@ -147,7 +152,7 @@ public sealed partial class AnnotateViewModel
                     string gkey = $"G{l.Id}:{g}";
                     var grow = new LayerRow
                     {
-                        Kind = "group", Depth = 1, LayerId = l.Id, GroupId = g, Name = $"<{Loc.T("Layers.Group")}>", LayerBrush = lb, HasChildren = true,
+                        Kind = "group", Depth = 1, LayerId = l.Id, GroupId = g, Name = GroupName(g), LayerBrush = lb, HasChildren = true,
                         Thumb = GroupThumb(members), ThumbBrush = Brushes.Black,
                         Hidden = members.All(x => x.Hidden), Locked = members.All(x => x.Locked), Expanded = !_collapsed.Contains(gkey),
                     };
@@ -276,13 +281,19 @@ public sealed partial class AnnotateViewModel
 
     public void RenameRow(LayerRow r)
     {
-        if (AskName?.Invoke(Loc.T("Layers.Rename"), r.IsLayer ? r.Name : r.Seg?.Name ?? r.Pic?.Data.Name ?? "") is not { } name) return;
+        var now = r.IsLayer ? r.Name : r.IsGroup && r.GroupId is int gid ? Ann.GroupNames.GetValueOrDefault(gid.ToString(), "") : r.Seg?.Name ?? r.Pic?.Data.Name ?? "";
+        if (AskName?.Invoke(Loc.T("Layers.Rename"), now) is not { } name) return;
         name = name.Trim();
         Checkpoint();
         switch (r.Kind)
         {
             case "layer": if (name.Length > 0 && Ann.Layers.FirstOrDefault(l => l.Id == r.LayerId) is { } l) l.Name = name; break;
             case "item" when r.Seg != null: r.Seg.Name = name.Length > 0 ? name : null; break;
+            // a group's name (empty: <Group> again)
+            case "group" when r.GroupId is int g:
+                if (name.Length > 0) Ann.GroupNames[g.ToString()] = name; else Ann.GroupNames.Remove(g.ToString());
+                if (CurrentTab != null) CurrentTab.IsDirty = true;
+                break;
             case "picture" when r.Pic != null: r.Pic.Data.Name = name.Length > 0 ? name : null; SaveBoard(now: true); break;
         }
         Refresh();
@@ -376,6 +387,7 @@ public sealed partial class AnnotateViewModel
         Checkpoint();
         var groups = picked.Select(s => s.Group).ToHashSet();
         foreach (var s in Ann.Segments.Where(s => groups.Contains(s.Group))) s.Group = null;
+        foreach (var g in groups) if (g is int gi) Ann.GroupNames.Remove(gi.ToString());
         Refresh();
     }
 
@@ -388,11 +400,14 @@ public sealed partial class AnnotateViewModel
             if (s.Group != null && groups.Contains((s.Layer, s.Group)) && !Selection.Contains(s) && !IsFrozen(s)) Selection.Add(s);
     }
 
+    /// <summary>A group's name in the Layers panel (&lt;Group&gt; until it is named).</summary>
+    private string GroupName(int g) => Ann.GroupNames.TryGetValue(g.ToString(), out var n) && n.Length > 0 ? n : $"<{Loc.T("Layers.Group")}>";
+
     /// <summary>
-    /// A row dragged onto another: drawings move above the row they are dropped on (into its layer, its group dropped
-    /// if it is not the same); a layer moves above the other layer.
+    /// A row dragged onto another, where the line (or the frame) showed: above or below a drawing (into its group, or out of
+    /// any), into a group or a layer (on top of it), above or below a group (out of groups), a layer above or below a layer.
     /// </summary>
-    public void MoveRow(LayerRow from, LayerRow to)
+    public void MoveRow(LayerRow from, LayerRow to, string where = "above")
     {
         if (from == to) return;
         Checkpoint();
@@ -402,7 +417,7 @@ public sealed partial class AnnotateViewModel
             var b = Ann.Layers.FirstOrDefault(l => l.Id == to.LayerId);
             if (a == null || b == null || a == b) { Refresh(); return; }
             Ann.Layers.Remove(a);
-            Ann.Layers.Insert(Ann.Layers.IndexOf(b), a);
+            Ann.Layers.Insert(Math.Clamp(Ann.Layers.IndexOf(b) + (where == "below" ? 1 : 0), 0, Ann.Layers.Count), a);
             Refresh();
             return;
         }
@@ -412,9 +427,9 @@ public sealed partial class AnnotateViewModel
             if (to.Pic != null && _board != null)
             {
                 _board.Pictures.Remove(from.Pic.Data);
-                _board.Pictures.Insert(_board.Pictures.IndexOf(to.Pic.Data) + 1, from.Pic.Data);
+                _board.Pictures.Insert(Math.Clamp(_board.Pictures.IndexOf(to.Pic.Data) + (where == "below" ? 0 : 1), 0, _board.Pictures.Count), from.Pic.Data);
                 Pictures.Remove(from.Pic);
-                Pictures.Insert(Pictures.IndexOf(to.Pic) + 1, from.Pic);
+                Pictures.Insert(Math.Clamp(Pictures.IndexOf(to.Pic) + (where == "below" ? 0 : 1), 0, Pictures.Count), from.Pic);
             }
             SaveBoard(now: true);
             NotifyReference();
@@ -424,22 +439,99 @@ public sealed partial class AnnotateViewModel
         var moving = from.Kind == "group"
             ? Ann.Segments.Where(s => s.Group == from.GroupId && s.Layer == from.LayerId).ToList()
             : from.Seg != null ? new List<Segment> { from.Seg } : new List<Segment>();
-        if (moving.Count == 0) { Refresh(); return; }
+        if (moving.Count == 0 || to.Seg != null && moving.Contains(to.Seg)) { Refresh(); return; }
         foreach (var s in moving) Ann.Segments.Remove(s);
+        // the list shows the newest on top: "above" a row is after it in the drawing order
         int at;
+        int? group;
         if (to.Seg != null)
-            at = Ann.Segments.IndexOf(to.Seg) + 1;                      // above it (the list shows the newest on top)
+        {
+            at = Ann.Segments.IndexOf(to.Seg) + (where == "below" ? 0 : 1);
+            group = to.Seg.Group;
+        }
         else if (to.Kind == "group")
-            at = Ann.Segments.FindLastIndex(s => s.Group == to.GroupId && s.Layer == to.LayerId) + 1;
+        {
+            int first = Ann.Segments.FindIndex(s => s.Group == to.GroupId && s.Layer == to.LayerId);
+            int last = Ann.Segments.FindLastIndex(s => s.Group == to.GroupId && s.Layer == to.LayerId);
+            at = where == "below" ? first : last + 1;
+            group = where == "into" ? to.GroupId : null;
+        }
         else
+        {
             at = Ann.Segments.FindLastIndex(s => s.Layer == to.LayerId) + 1;   // on top of the layer
+            group = null;
+        }
+        if (at < 0) at = Ann.Segments.Count;
         at = Math.Clamp(at, 0, Ann.Segments.Count);
         foreach (var s in moving)
         {
             s.Layer = to.LayerId;
-            if (s.Group != null && (to.Kind != "group" && to.GroupId != s.Group)) s.Group = from.Kind == "group" ? s.Group : null;
+            // a group keeps its own number; a drawing takes the group it lands in (or none)
+            if (from.Kind != "group") s.Group = group;
         }
         Ann.Segments.InsertRange(at, moving);
+        if (CurrentTab != null) CurrentTab.IsDirty = true;
+        Refresh();
+    }
+
+    /// <summary>
+    /// A row dropped on the bin of the Layers panel: it goes (with the rows picked with it). A group or a layer with drawings
+    /// asks first; the last layer stays. One Ctrl+Z brings it back.
+    /// </summary>
+    public void DeleteRow(LayerRow r)
+    {
+        if (Item == null) return;
+        // one of the picked drawings: all of them
+        if (r.Kind is "item" or "picture" && (r.Seg != null && Selection.Contains(r.Seg) || r.Pic != null && PictureSelection.Contains(r.Pic)) && HasSelection)
+        {
+            DeleteSelection();
+            return;
+        }
+        switch (r.Kind)
+        {
+            case "item" when r.Seg != null:
+                Checkpoint();
+                Ann.Segments.Remove(r.Seg);
+                Selection.Remove(r.Seg);
+                break;
+            case "picture" when r.Pic != null:
+                Checkpoint();
+                DeletePictures(new[] { r.Pic });
+                break;
+            case "group" when r.GroupId is int g:
+                var members = Ann.Segments.Where(s => s.Group == g && s.Layer == r.LayerId).ToList();
+                if (members.Count > 0 && !Dialogs.Confirm(Loc.F("Layers.DeleteGroupAsk", GroupName(g), members.Count))) return;
+                Checkpoint();
+                foreach (var s in members) { Ann.Segments.Remove(s); Selection.Remove(s); }
+                Ann.GroupNames.Remove(g.ToString());
+                break;
+            case "layer":
+                EnsureLayers();
+                if (Ann.Layers.Count <= 1) { ShowToast(Loc.T("Layers.LastOne")); return; }
+                var layer = Ann.Layers.FirstOrDefault(l => l.Id == r.LayerId);
+                if (layer == null) return;
+                int n = Ann.Segments.Count(s => s.Layer == layer.Id) + Pictures.Count(p => p.Data.Layer == layer.Id);
+                if (n > 0 && !Dialogs.Confirm(Loc.F("Layers.DeleteAsk", layer.Name, n))) return;
+                Checkpoint();
+                Ann.Segments.RemoveAll(s => s.Layer == layer.Id);
+                DeletePictures(Pictures.Where(p => p.Data.Layer == layer.Id).ToList());
+                Ann.Layers.Remove(layer);
+                if (_currentLayer == layer.Id) _currentLayer = Ann.Layers[0].Id;
+                break;
+            default: return;
+        }
+        if (CurrentTab != null) CurrentTab.IsDirty = true;
+        Refresh();
+    }
+
+    /// <summary>Right click › Ungroup on a group's row (Shift+Ctrl+G with it picked): its drawings stay where they are.</summary>
+    public void UngroupRow(LayerRow r)
+    {
+        if (r.GroupId is not int g) return;
+        Checkpoint();
+        foreach (var s in Ann.Segments.Where(s => s.Group == g && s.Layer == r.LayerId)) s.Group = null;
+        Ann.GroupNames.Remove(g.ToString());
+        if (CurrentTab != null) CurrentTab.IsDirty = true;
         Refresh();
     }
 }

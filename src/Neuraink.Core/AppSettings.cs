@@ -19,6 +19,19 @@ public sealed class AppSettings
     /// <summary>Accent colour: "auto" (Windows accent) or #RRGGBB. NEURAINK violet by default.</summary>
     public string Accent { get; set; } = "#7C5CFF";
 
+    // ---- the window as it was closed: maximized, or its place and size
+    public bool WindowMaximized { get; set; }
+    public double WindowLeft { get; set; }
+    public double WindowTop { get; set; }
+    public double WindowWidth { get; set; }
+    public double WindowHeight { get; set; }
+    /// <summary>View ▸ Show Transform Controls: the box and its handles round what is picked.</summary>
+    public bool ShowTransform { get; set; } = true;
+    /// <summary>The Brushes card: the list folded (the brush's settings stay shown).</summary>
+    public bool BrushesFolded { get; set; }
+    /// <summary>The groups of the Brushes list (their brushes say which group they are in).</summary>
+    public List<BrushGroup> BrushGroups { get; set; } = [];
+
     // ---- Design Mode
     /// <summary>The documents open in Design Mode, and the one in front.</summary>
     public List<int> DesignTabs { get; set; } = [];
@@ -155,4 +168,12 @@ public sealed class DocPreset
     public double Width { get; set; }
     public double Height { get; set; }
     public string Unit { get; set; } = "px";
+}
+
+/// <summary>A group of the Brushes list: its name, and whether it is folded.</summary>
+public sealed class BrushGroup
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "";
+    public bool Folded { get; set; }
 }

@@ -15,6 +15,30 @@ public sealed partial class AnnotateViewModel
     public bool GuidesLocked { get => _main.Settings.GuidesLocked; set { _main.Settings.GuidesLocked = value; OnPropertyChanged(); _main.SaveSettings(); } }
     public bool SnapToGuides { get => _main.Settings.SnapToGuides; set { _main.Settings.SnapToGuides = value; OnPropertyChanged(); _main.SaveSettings(); } }
 
+    /// <summary>View ▸ Show Transform Controls (Shift+Ctrl+B): the box and its eight handles round what is picked.</summary>
+    public bool ShowTransform { get => _main.Settings.ShowTransform; set { _main.Settings.ShowTransform = value; OnPropertyChanged(); _main.SaveSettings(); Redraw?.Invoke(); } }
+
+    /// <summary>The View menu changed a setting both studios share: each shows it.</summary>
+    public void NotifyView()
+    {
+        foreach (var n in new[] { nameof(ShowRulers), nameof(ShowGuides), nameof(GuidesLocked), nameof(SnapToGuides), nameof(ShowTransform) }) OnPropertyChanged(n);
+        Redraw?.Invoke();
+    }
+
+    public bool HasGuides => Item != null && (Ann.GuidesH.Count > 0 || Ann.GuidesV.Count > 0);
+
+    /// <summary>View ▸ Guides ▸ Clear Guides (one step of Ctrl+Z).</summary>
+    public void ClearGuides()
+    {
+        if (!HasGuides) return;
+        Checkpoint();
+        Ann.GuidesH.Clear();
+        Ann.GuidesV.Clear();
+        SelectedGuide = null;
+        if (CurrentTab != null) CurrentTab.IsDirty = true;
+        Redraw?.Invoke();
+    }
+
     [RelayCommand] private void ToggleRulers() => ShowRulers = !ShowRulers;
     [RelayCommand] private void ToggleGuides() => ShowGuides = !ShowGuides;
     [RelayCommand] private void ToggleGuidesLock() => GuidesLocked = !GuidesLocked;

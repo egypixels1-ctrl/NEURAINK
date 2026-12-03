@@ -28,6 +28,8 @@ public partial class App : Application
         MainViewModel.Unattended = e.Args.Contains("--page");
         var vm = new MainViewModel(settings);
         window.DataContext = vm;
+        // the window as it was closed (the screenshot test keeps its own size)
+        if (!MainViewModel.Unattended) window.RestorePlacement(settings);
         window.Show();
         if (vm.TakeMigratedText() is { } moved && !MainViewModel.Unattended) Dispatcher.BeginInvoke(() => Dialogs.Info(moved), DispatcherPriority.ContextIdle);
 
@@ -442,6 +444,79 @@ public partial class App : Application
             case "new-document":
                 // File ▸ New Document: the sizes (Print) and the details
                 Dispatcher.BeginInvoke(() => new Views.NewDocumentWindow(vm) { Owner = window }.Show(), DispatcherPriority.ContextIdle);
+                break;
+            case "view-menu":
+                // the View menu between Training and Settings, white whatever the theme; its Guides submenu open
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var view = vm.Nav.First(n => n.IsMenu);
+                    Check(vm.Nav.IndexOf(view) == vm.Nav.IndexOf(vm.Nav.First(n => n.Key == "Nav.Settings")) - 1, "view-menu: View is not just before Settings");
+                    vm.NavigateCommand.Execute(view);
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (window.TryFindResource("ViewMenu") is System.Windows.Controls.ContextMenu m)
+                        {
+                            Check(m.IsOpen, "view-menu: the menu did not open");
+                            if (m.Items.OfType<System.Windows.Controls.MenuItem>().FirstOrDefault(i => i.Header as string == Loc.T("View.Guides")) is { } g) g.IsSubmenuOpen = true;
+                        }
+                    }, DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "brush-groups":
+                // the Brushes list: two brushes grouped and named, one pinned (a new brush goes round it), the hover of the tool bar
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    a.SetToolByKey(6);
+                    a.BrushesOpen = true;
+                    var list = vm.Settings.Brushes;
+                    var pinned = list[1];
+                    a.TogglePinCommand.Execute(a.BrushList.First(b => b.Tip == pinned));
+                    Check(pinned.Pin == 1, "brush-groups: Pin did not keep the place");
+                    // a brush moved to the top: the pinned one stays second
+                    var mover = list[4];
+                    a.MoveBrush(a.BrushList.First(b => b.Tip == mover), a.BrushList.First(b => b.Tip == list[0]), after: false);
+                    Check(list[0] == mover && list[1] == pinned, "brush-groups: the pinned brush moved");
+                    a.ClearBrushMarks();
+                    a.MarkBrush(a.BrushList.First(b => b.Tip == list[3]));
+                    a.MarkBrush(a.BrushList.First(b => b.Tip == list[5]));
+                    a.GroupBrushes(null);
+                    var g = vm.Settings.BrushGroups.LastOrDefault();
+                    Check(g != null && list.Count(b => b.Group == g.Id) == 2, "brush-groups: the group was not made");
+                    Check(g != null && list.IndexOf(list.First(b => b.Group == g.Id)) + 1 == list.FindLastIndex(b => b.Group == g!.Id), "brush-groups: the group's brushes are not together");
+                    if (g != null) { g.Name = "Thuluth nibs"; a.LoadBrushes(); }
+                    Check(a.BrushList.Any(r => r.IsGroup && r.Name == "Thuluth nibs"), "brush-groups: the group's row is not shown");
+                    Check(list[1] == pinned, "brush-groups: grouping moved the pinned brush");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "layer-groups":
+                // the Layers panel: a group named, a drawing moved into it, the group renamed and still named after a reload
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    DemoBrush(a);
+                    var segs = a.Ann.Segments.Where(x => x.Stroke is { Count: > 0 }).ToList();
+                    if (segs.Count < 3) { Check(false, "layer-groups: no strokes"); return; }
+                    a.UseSelect();
+                    a.Selection.Clear();
+                    a.Selection.Add(segs[0]); a.Selection.Add(segs[1]);
+                    a.GroupSelection();
+                    var gid = segs[0].Group;
+                    a.ClearSelection();
+                    var grow = a.LayerRows.FirstOrDefault(r => r.IsGroup && r.GroupId == gid);
+                    Check(grow != null, "layer-groups: the group's row is not shown");
+                    if (grow == null || gid == null) return;
+                    a.AskName = (_, _) => "Signature";
+                    a.RenameRow(grow);
+                    Check(a.LayerRows.Any(r => r.IsGroup && r.Name == "Signature"), "layer-groups: the group's name was not kept");
+                    var item = a.LayerRows.First(r => r.Seg == segs[2]);
+                    a.MoveRow(item, a.LayerRows.First(r => r.IsGroup && r.GroupId == gid), "into");
+                    Check(segs[2].Group == gid, "layer-groups: the drawing did not go into the group");
+                    Check(a.Ann.GroupNames.GetValueOrDefault(gid.Value.ToString()) == "Signature", "layer-groups: the name is not in the document");
+                }, DispatcherPriority.ContextIdle);
                 break;
             case "letters-search":
                 // the same header on the Letter library: a letter typed in the search box

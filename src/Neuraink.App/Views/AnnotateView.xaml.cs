@@ -19,6 +19,8 @@ public partial class AnnotateView : UserControl
     {
         InitializeComponent();
         Loaded += OnLoaded;
+        SetRailColors();
+        ThemeService.Changed += SetRailColors;
         // pictures dragged from the Desktop onto the canvas (a .ai opens)
         Spectrum.Source = MakeSpectrum();
         Scroller.AllowDrop = true;
@@ -109,6 +111,9 @@ public partial class AnnotateView : UserControl
                 break;
             case nameof(AnnotateViewModel.ShapeTool):
                 UpdateShapeIcon();
+                break;
+            case nameof(AnnotateViewModel.ShowRulers):
+                Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded);
                 break;
         }
     }
@@ -736,7 +741,7 @@ public partial class AnnotateView : UserControl
     /// <summary>The handle of the box under the mouse: (0|0.5|1, 0|0.5|1) — or a rotation zone just outside a corner.</summary>
     private (string Kind, double X, double Y)? BoxPart(Point p)
     {
-        if (_vm == null || !_vm.HasSelection) return null;
+        if (_vm == null || !_vm.HasSelection || !_vm.ShowTransform) return null;
         var b = _vm.SelectionBounds();
         if (b.IsEmpty) return null;
         double r = 6 / _zoom;
@@ -1066,7 +1071,14 @@ public partial class AnnotateView : UserControl
     {
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not BrushItem b) return;
         _brushDownAt = null;
-        if (e.ClickCount >= 2) _vm.EditBrushCommand.Execute(b);
+        if (b.IsRenaming) return;
+        if (b.IsGroup && e.ClickCount >= 2)
+        {
+            // a group's row: a click folds it, a double click names it (the fold of the first click undone)
+            _vm.ToggleBrushGroup(b);
+            if (_vm.BrushList.FirstOrDefault(x => x.Group == b.Group) is { } row) _vm.RenameBrushCommand.Execute(row);
+        }
+        else if (e.ClickCount >= 2) _vm.EditBrushCommand.Execute(b);
         else
         {
             _vm.SelectBrushCommand.Execute(b);
@@ -1102,6 +1114,40 @@ public partial class AnnotateView : UserControl
     private void OnBrushEditMenu(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.EditBrushCommand.Execute(b);
+    }
+
+    private void OnBrushPinMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.TogglePinCommand.Execute(b);
+    }
+
+    private void OnBrushGroupMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.GroupBrushes(b);
+    }
+
+    private void OnBrushUngroupMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.UngroupBrushesCommand.Execute(b);
+    }
+
+    // Ctrl + right click picks brushes (to be grouped); the right button alone opens the menu
+    private bool _brushMarking;
+
+    private void OnBrushRightDown(object sender, MouseButtonEventArgs e)
+    {
+        _brushMarking = false;
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0 || _vm == null || (sender as FrameworkElement)?.DataContext is not BrushItem b) return;
+        _vm.MarkBrush(b);
+        _brushMarking = true;
+        e.Handled = true;
+    }
+
+    private void OnBrushRightUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_brushMarking) return;
+        _brushMarking = false;
+        e.Handled = true;
     }
 
     private void OnBrushDuplicateMenu(object sender, RoutedEventArgs e)
@@ -1199,6 +1245,7 @@ public partial class AnnotateView : UserControl
         }
         switch (e.Key)
         {
+            case Key.B when ctrl && shift: MainViewModel.Current?.ViewToggleTransformCommand.Execute(null); break;
             case Key.R when ctrl: _vm.ShowRulers = !_vm.ShowRulers; Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded); break;
             case Key.F2 when _vm.IsBrushTool: _vm.RenameBrushCommand.Execute(null); break;
             case Key.System when e.SystemKey is Key.LeftAlt or Key.RightAlt:   // Alt alone: no menu focus (the double arrow shows)
@@ -1235,6 +1282,7 @@ public partial class AnnotateView : UserControl
             case Key.Back when _vm.IsCurvatureMode && _vm.CurvPoint >= 0: _vm.DeleteCurvPoint(); break;
             case Key.Back: _vm.BackspacePoint(); break;
             case Key.Escape when _letterPopup is { IsOpen: true }: _letterPopup.IsOpen = false; break;
+            case Key.Escape when _shapePopup is { IsOpen: true }: _shapePopup.IsOpen = false; break;
             case Key.Escape when _vm.CurvDraft.Count > 0: _vm.FinishCurvDraft(); break;
             case Key.Escape when _vm.IsSelectMode || _vm.IsCurvatureMode: _vm.ClearSelection(); break;
             case Key.Escape: _vm.CancelDrawing(); break;
@@ -1245,6 +1293,8 @@ public partial class AnnotateView : UserControl
                 if (!(_vm.IsSelectMode ? _vm.DeleteSelection() : _vm.IsCurvatureMode && _vm.CurvPoint >= 0 ? _vm.DeleteCurvPoint() : _vm.DeleteSelectedStroke())) return;
                 break;
             case Key.G when ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0: _vm.UngroupSelection(); break;
+            // over the Brushes list, Ctrl+G groups the brushes picked (Ctrl + right click); elsewhere the drawings picked
+            case Key.G when ctrl && BrushListBox.IsMouseOver: _vm.GroupBrushes(null); break;
             case Key.G when ctrl: _vm.GroupSelection(); break;
             case Key.Z when ctrl && (Keyboard.Modifiers & ModifierKeys.Shift) != 0: _vm.RedoStep(); break;
             case Key.Z when ctrl: _vm.UndoStep(); break;
@@ -1482,7 +1532,7 @@ public partial class AnnotateView : UserControl
             foreach (var s in _vm.Selection)
                 Overlay.Children.Add(new Shapes.Path { Data = AnnotateViewModel.ShapeOf(s), Stroke = ab, StrokeThickness = 1.2 * px, IsHitTestVisible = false });
             var b = _vm.SelectionBounds();
-            if (!b.IsEmpty)
+            if (!b.IsEmpty && _vm.ShowTransform)
             {
                 var box = new Shapes.Rectangle { Width = b.Width, Height = b.Height, Stroke = ab, StrokeThickness = 1 * px, IsHitTestVisible = false };
                 Canvas.SetLeft(box, b.X); Canvas.SetTop(box, b.Y);
@@ -1789,13 +1839,97 @@ public partial class AnnotateView : UserControl
         _rowDown = null;
         try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(LayerRow), r), DragDropEffects.Move); } catch { }
         _rowDrag = null;
+        ClearLayerMarks();
+        BinGlow.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>Where a dragged row lands on this one: above / below it, or into it (the middle of a layer's or a group's row).</summary>
+    private static string LayerDropPlace(LayerRow from, LayerRow to, FrameworkElement row, DragEventArgs e)
+    {
+        double y = e.GetPosition(row).Y, h = Math.Max(1, row.ActualHeight);
+        if (from.IsLayer) return y < h / 2 ? "above" : "below";
+        if (to.IsLayer) return y < h * 0.3 ? "above" : "into";
+        if (to.IsGroup && from.Kind != "group") return y < h * 0.25 ? "above" : y > h * 0.75 ? "below" : "into";
+        return y < h / 2 ? "above" : "below";
+    }
+
+    private void OnLayerRowDragOver(object sender, DragEventArgs e)
+    {
+        if (_vm == null || sender is not FrameworkElement fe || fe.DataContext is not LayerRow to || e.Data.GetData(typeof(LayerRow)) is not LayerRow from) return;
+        e.Effects = DragDropEffects.Move;
+        e.Handled = true;
+        var place = from == to ? "" : LayerDropPlace(from, to, fe, e);
+        // a layer above the first layer: shown as the line above it; a layer's row as a target of a drawing: the frame
+        foreach (var r in _vm.LayerRows)
+        {
+            bool on = r == to;
+            r.DropAbove = on && place == "above" && !(to.IsLayer && !from.IsLayer);
+            r.DropBelow = on && place == "below";
+            r.DropInto = on && (place == "into" || place == "above" && to.IsLayer && !from.IsLayer);
+        }
+        // near the top or the end the list scrolls by itself
+        if (FindChild<ScrollViewer>(LayersList) is { } sv)
+        {
+            double y = e.GetPosition(LayersList).Y;
+            if (y < 18) sv.LineUp(); else if (y > LayersList.ActualHeight - 18) sv.LineDown();
+        }
+    }
+
+    private void OnLayerRowDragLeave(object sender, DragEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LayerRow r) { r.DropAbove = r.DropBelow = r.DropInto = false; }
+    }
+
+    private void ClearLayerMarks()
+    {
+        if (_vm == null) return;
+        foreach (var r in _vm.LayerRows) { r.DropAbove = r.DropBelow = r.DropInto = false; }
     }
 
     private void OnLayerRowDrop(object sender, DragEventArgs e)
     {
-        if (_vm == null || (sender as FrameworkElement)?.DataContext is not LayerRow to) return;
-        if (e.Data.GetData(typeof(LayerRow)) is LayerRow from && from != to) _vm.MoveRow(from, to);
+        if (_vm == null || sender is not FrameworkElement fe || fe.DataContext is not LayerRow to) return;
+        ClearLayerMarks();
+        if (e.Data.GetData(typeof(LayerRow)) is LayerRow from && from != to)
+        {
+            var place = LayerDropPlace(from, to, fe, e);
+            _vm.MoveRow(from, to, to.IsLayer && !from.IsLayer ? "into" : place);
+        }
         e.Handled = true;
+    }
+
+    // the bin of the Layers panel: a row dropped on it goes
+    private void OnBinDragOver(object sender, DragEventArgs e)
+    {
+        bool ok = e.Data.GetDataPresent(typeof(LayerRow));
+        e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
+        BinGlow.Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
+        ClearLayerMarks();
+        e.Handled = true;
+    }
+
+    private void OnBinDragLeave(object sender, DragEventArgs e) => BinGlow.Visibility = Visibility.Collapsed;
+
+    private void OnBinDrop(object sender, DragEventArgs e)
+    {
+        BinGlow.Visibility = Visibility.Collapsed;
+        if (e.Data.GetData(typeof(LayerRow)) is LayerRow r) _vm?.DeleteRow(r);
+        e.Handled = true;
+    }
+
+    private void OnLayerRenameMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LayerRow r) _vm?.RenameRow(r);
+    }
+
+    private void OnLayerUngroupMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LayerRow r) _vm?.UngroupRow(r);
+    }
+
+    private void OnLayerDeleteMenu(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is LayerRow r) _vm?.DeleteRow(r);
     }
 
     private void OnLocateRow(LayerRow row)
@@ -1860,6 +1994,43 @@ public partial class AnnotateView : UserControl
         if (!_shapeFlyoutShown) _vm?.UseShape(null);
     }
 
+    // the mouse resting on the button opens the list (no long press needed); it closes when the mouse leaves both
+    private System.Windows.Threading.DispatcherTimer? _shapeHover, _shapeAway;
+    private System.Windows.Controls.Primitives.Popup? _shapePopup;
+
+    private void OnShapeEnter(object sender, MouseEventArgs e)
+    {
+        _shapeAway?.Stop();
+        if (_shapePopup is { IsOpen: true }) return;
+        _shapeHover?.Stop();
+        _shapeHover = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _shapeHover.Tick += (_, _) =>
+        {
+            _shapeHover?.Stop();
+            if (ShapeButton.IsMouseOver && Mouse.LeftButton != MouseButtonState.Pressed) ShowShapeFlyout(hover: true);
+        };
+        _shapeHover.Start();
+    }
+
+    private void OnShapeLeave(object sender, MouseEventArgs e)
+    {
+        _shapeHover?.Stop();
+        CloseShapeFlyoutSoon();
+    }
+
+    private void CloseShapeFlyoutSoon()
+    {
+        if (_shapePopup is not { IsOpen: true }) return;
+        _shapeAway?.Stop();
+        _shapeAway = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+        _shapeAway.Tick += (_, _) =>
+        {
+            _shapeAway?.Stop();
+            if (_shapePopup is { IsOpen: true } p && !ShapeButton.IsMouseOver && !(p.Child?.IsMouseOver ?? false)) p.IsOpen = false;
+        };
+        _shapeAway.Start();
+    }
+
     private void OnShapeRight(object sender, MouseButtonEventArgs e)
     {
         _shapeHold?.Stop();
@@ -1868,14 +2039,17 @@ public partial class AnnotateView : UserControl
     }
 
     /// <summary>The Shape tools in a list beside the tool bar: icon, name, key.</summary>
-    private void ShowShapeFlyout()
+    private void ShowShapeFlyout(bool hover = false)
     {
         if (_vm == null) return;
+        if (_shapePopup is { IsOpen: true }) { if (!hover) _shapePopup.StaysOpen = false; return; }
         var popup = new System.Windows.Controls.Primitives.Popup
         {
-            PlacementTarget = ShapeButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Right, HorizontalOffset = 6,
-            StaysOpen = false, AllowsTransparency = true, PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade,
+            PlacementTarget = ShapeButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Right, HorizontalOffset = 2,
+            // opened by the mouse resting on the button: it stays while the mouse is on the button or the list
+            StaysOpen = hover, AllowsTransparency = true, PopupAnimation = System.Windows.Controls.Primitives.PopupAnimation.Fade,
         };
+        _shapePopup = popup;
         var list = new StackPanel { Margin = new Thickness(4) };
         foreach (var kind in ShapeBuilder.All)
         {
@@ -1899,6 +2073,8 @@ public partial class AnnotateView : UserControl
             BorderBrush = new SolidColorBrush(Color.FromArgb(70, 255, 255, 255)), BorderThickness = new Thickness(1), FlowDirection = FlowDirection.LeftToRight,
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 16, ShadowDepth = 3, Opacity = 0.5 },
         };
+        popup.Child.MouseEnter += (_, _) => _shapeAway?.Stop();
+        popup.Child.MouseLeave += (_, _) => CloseShapeFlyoutSoon();
         popup.IsOpen = true;
     }
 
@@ -1956,6 +2132,8 @@ public partial class AnnotateView : UserControl
         if (e.LeftButton != MouseButtonState.Pressed) { _brushDownAt = null; return; }
         if ((e.GetPosition(BrushListBox) - d).Length < 5) return;
         _brushDownAt = null;
+        if (b.IsGroup) return;
+        if (b.IsPinned) { _vm?.ShowToast(Loc.T("Brushes.PinnedMove")); return; }
         try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(BrushItem), b), DragDropEffects.Move); } catch { }
         ClearBrushMarks();
     }
@@ -1966,12 +2144,15 @@ public partial class AnnotateView : UserControl
     }
 
     /// <summary>The brush under the mouse and whether the dragged one lands below it.</summary>
-    private (BrushItem Item, bool After)? BrushTarget(DragEventArgs e)
+    private (BrushItem Item, bool After, bool Into)? BrushTarget(DragEventArgs e)
     {
         var d = e.OriginalSource as DependencyObject;
         while (d != null && d is not ListBoxItem) d = VisualTreeHelper.GetParent(d);
         if (d is not ListBoxItem li || li.DataContext is not BrushItem b) return null;
-        return (b, e.GetPosition(li).Y > li.ActualHeight / 2);
+        double y = e.GetPosition(li).Y, h = li.ActualHeight;
+        // a group's row: its top quarter puts the brush before the group, the rest into it
+        if (b.IsGroup) return (b, y > h * 0.25, y > h * 0.25);
+        return (b, y > h / 2, false);
     }
 
     private void OnBrushDragOver(object sender, DragEventArgs e)
@@ -1981,13 +2162,14 @@ public partial class AnnotateView : UserControl
         e.Handled = true;
         var t = BrushTarget(e);
         var over = t?.Item;
-        bool after = t?.After ?? false;
+        bool after = t?.After ?? false, into = t?.Into ?? false;
         if (_vm != null)
             foreach (var x in _vm.BrushList)
             {
                 bool on = over == x && x != from;
-                x.DropAbove = on && !after;
-                x.DropBelow = on && after;
+                x.DropInto = on && into;
+                x.DropAbove = on && !after && !into;
+                x.DropBelow = on && after && !into;
             }
         // near the top or the end the list scrolls by itself
         if (FindChild<ScrollViewer>(BrushListBox) is { } sv)
@@ -1999,7 +2181,7 @@ public partial class AnnotateView : UserControl
 
     private void OnBrushDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(typeof(BrushItem)) is BrushItem from && BrushTarget(e) is { } t) _vm?.MoveBrush(from, t.Item, t.After);
+        if (e.Data.GetData(typeof(BrushItem)) is BrushItem from && BrushTarget(e) is { } t) _vm?.MoveBrush(from, t.Item, t.After, t.Into);
         ClearBrushMarks();
         e.Handled = true;
     }
@@ -2013,7 +2195,7 @@ public partial class AnnotateView : UserControl
     private void ClearBrushMarks()
     {
         if (_vm == null) return;
-        foreach (var x in _vm.BrushList) { x.DropAbove = false; x.DropBelow = false; }
+        foreach (var x in _vm.BrushList) { x.DropAbove = false; x.DropBelow = false; x.DropInto = false; }
     }
 
     // ------------------------------------------------------------------ Opacity (the bar by the page's name)
@@ -2094,6 +2276,17 @@ public partial class AnnotateView : UserControl
         Focus();
     }
 
+    /// <summary>The Character panel: its icon only for now (the work on text comes next).</summary>
+    private void OnCharacterPanel(object sender, RoutedEventArgs e) => _vm?.ShowToast(Loc.T("Panels.CharacterSoon"));
+
+    /// <summary>The hover of the tool bar: light grey with a dark icon (a darker grey with a light icon in a light theme).</summary>
+    private void SetRailColors()
+    {
+        bool light = ThemeService.IsLight;
+        Resources["RailHoverBrush"] = new SolidColorBrush(light ? Color.FromRgb(0x5A, 0x5A, 0x5E) : Color.FromRgb(0xD9, 0xD9, 0xD9));
+        Resources["RailHoverInkBrush"] = new SolidColorBrush(light ? Colors.White : Color.FromRgb(0x1E, 0x1E, 0x1E));
+    }
+
     // ------------------------------------------------------------------ Design Mode: Fill / Stroke, Swatches & Color
     private void OnSwatchPopupPick(object sender, RoutedEventArgs e)
     {
@@ -2155,6 +2348,42 @@ public partial class AnnotateView : UserControl
     private void OnHexLost(object sender, KeyboardFocusChangedEventArgs e)
     {
         if (_vm != null && HexBox.Text.Trim().TrimStart('#') != _vm.ActiveHexText && HexBox.Text.Trim().Length > 0) _vm.SetActiveHexText(HexBox.Text);
+    }
+
+    // the copy icon of the Color tab: the code copied, a ✓ for a moment, then the icon again (a second click starts it again)
+    private System.Windows.Threading.DispatcherTimer? _copiedTimer;
+
+    private void OnCopyHex(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null || _vm.ActiveHex == AnnotateViewModel.None) return;
+        try { Clipboard.SetText(_vm.ActiveHex.ToUpperInvariant()); } catch { return; }
+        CopyHexButton.ToolTip = Loc.T("Color.Copied");
+        SwapGlyphs(CopyGlyph, CopiedGlyph);
+        _copiedTimer?.Stop();
+        _copiedTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _copiedTimer.Tick += (_, _) =>
+        {
+            _copiedTimer?.Stop();
+            SwapGlyphs(CopiedGlyph, CopyGlyph);
+            CopyHexButton.ToolTip = Loc.T("Color.CopyTip");
+        };
+        _copiedTimer.Start();
+    }
+
+    /// <summary>One glyph shrinks away while the other grows in.</summary>
+    private static void SwapGlyphs(FrameworkElement from, FrameworkElement to)
+    {
+        var d = new Duration(TimeSpan.FromMilliseconds(160));
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        void Anim(FrameworkElement el, double scale, double opacity)
+        {
+            if (el.RenderTransform is not ScaleTransform st || st.IsFrozen) el.RenderTransform = st = new ScaleTransform(1, 1);
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new System.Windows.Media.Animation.DoubleAnimation(scale, d) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new System.Windows.Media.Animation.DoubleAnimation(scale, d) { EasingFunction = ease });
+            el.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(opacity, d));
+        }
+        Anim(from, 0.4, 0);
+        Anim(to, 1, 1);
     }
 
     private void OnMiniNone(object sender, RoutedEventArgs e) => _vm?.SetActiveColor(AnnotateViewModel.None);

@@ -15,6 +15,20 @@
         <DataTemplate DataType="{x:Type vm:LettersViewModel}"><views:LettersView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:MarksViewModel}"><views:MarksView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:SettingsViewModel}"><views:SettingsView /></DataTemplate>
+                    <ContextMenu x:Key="ViewMenu" Placement="Bottom">
+                        <MenuItem Header="{Binding ViewTransformText}" InputGestureText="Shift+Ctrl+B" Command="{Binding ViewToggleTransformCommand}" />
+                        <Separator />
+                        <MenuItem Header="{DynamicResource View.Rulers}">
+                            <MenuItem Header="{Binding ViewRulersText}" InputGestureText="Ctrl+R" Command="{Binding ViewToggleRulersCommand}" />
+                        </MenuItem>
+                        <MenuItem Header="{DynamicResource View.Guides}">
+                            <MenuItem Header="{Binding ViewGuidesText}" InputGestureText="Ctrl+;" Command="{Binding ViewToggleGuidesCommand}" />
+                            <MenuItem Header="{Binding ViewLockText}" InputGestureText="Alt+Ctrl+;" Command="{Binding ViewToggleLockCommand}" />
+                            <MenuItem Header="{DynamicResource View.Snap}" IsCheckable="False" IsChecked="{Binding ViewSnap, Mode=OneWay}" Command="{Binding ViewToggleSnapCommand}" />
+                            <Separator />
+                            <MenuItem Header="{DynamicResource View.ClearGuides}" Command="{Binding ViewClearGuidesCommand}" IsEnabled="{Binding ViewHasGuides}" />
+                        </MenuItem>
+                    </ContextMenu>
     </Window.Resources>
 
     <!-- the top bar is the program's own (like Illustrator): logo, File, the pages; Windows' white title bar is gone -->
@@ -94,7 +108,8 @@
                                             </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
-                <ItemsControl DockPanel.Dock="Left" ItemsSource="{Binding Nav}" VerticalAlignment="Stretch" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False">
+                <!-- View (between Training and Settings): Transform Controls, Rulers, Guides — like Illustrator's -->
+                <ItemsControl x:Name="NavBar" DockPanel.Dock="Left" ItemsSource="{Binding Nav}" VerticalAlignment="Stretch" WindowChrome.IsHitTestVisibleInChrome="True" Focusable="False">
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>

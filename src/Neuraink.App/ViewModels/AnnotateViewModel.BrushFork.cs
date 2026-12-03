@@ -53,6 +53,7 @@ public sealed partial class AnnotateViewModel
         Checkpoint();
         var made = (from ?? targets[0].Brush!).Copy();
         made.Name = FreeBrushName(made);
+        made.Group = Tip.Group;
         int at = Math.Clamp(_main.Settings.BrushIndex + 1, 0, list.Count);
         list.Insert(at, made);
         _main.Settings.BrushIndex = at;
@@ -77,7 +78,8 @@ public sealed partial class AnnotateViewModel
     private void DeleteBrush(BrushItem? b)
     {
         var list = _main.Settings.Brushes;
-        if (b == null || list.Count <= 1 || b.Index >= list.Count) return;
+        if (b?.IsGroup == true) { DeleteBrushGroup(b); return; }
+        if (b == null || list.Count <= 1 || b.Index < 0 || b.Index >= list.Count) return;
         if (!Dialogs.Confirm(Loc.F("Brushes.DeleteAsk", b.Tip.Name))) return;
         list.RemoveAt(b.Index);
         var i = _main.Settings.BrushIndex;

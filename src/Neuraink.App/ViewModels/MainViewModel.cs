@@ -17,6 +17,8 @@ public sealed partial class NavItem : ObservableObject
     public required Func<object?> Page { get; init; }
     /// <summary>Planned page: shown with a "Soon" badge, not selectable.</summary>
     public bool IsSoon { get; init; }
+    /// <summary>A menu of the bar (View) instead of a page: a click opens it.</summary>
+    public bool IsMenu { get; init; }
     public bool IsEnabled => !IsSoon;
     /// <summary>The first row (Dashboard) carries the arrow that folds the menu.</summary>
     public bool IsFirst { get; init; }
@@ -174,6 +176,7 @@ public sealed partial class MainViewModel : ObservableObject
         Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = SectionPage });
         Nav.Add(new NavItem { Key = "Nav.Compose", Glyph = "\uE945", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Nav.Train", Glyph = "\uE99A", Page = () => null, IsSoon = true });
+        Nav.Add(new NavItem { Key = "Menu.View", Glyph = "\uE890", Page = () => null, IsMenu = true });
         Nav.Add(new NavItem { Key = "Nav.Settings", Glyph = "\uE713", Page = () => SettingsPage });
         foreach (var (key, title) in new[] { ("pieces", "LibTab.Pieces"), ("letters", "Nav.Letters"), ("tashkeel", "LibTab.Tashkeel"), ("ornaments", "LibTab.Ornaments") })
             LibrarySections.Add(new SectionItem { Key = key, TitleKey = title, IsSelected = key == "pieces" });
@@ -279,6 +282,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void Navigate(NavItem? n)
     {
         if (n == null || n.IsSoon) return;
+        if (n.IsMenu) { RefreshViewMenu(); MenuRequested?.Invoke(n); return; }
         if (n.Key == "Nav.Library") { ShowSection("pieces"); return; }
         SelectedNav = n;
     }
@@ -329,6 +333,40 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
+    // ---- View (like Illustrator's): Transform Controls, Rulers, Guides — shared by both studios
+    /// <summary>A menu of the bar was clicked (the window opens it under its word).</summary>
+    public event Action<NavItem>? MenuRequested;
+
+    public string ViewTransformText => Loc.T(Settings.ShowTransform ? "View.HideTransform" : "View.ShowTransform");
+    public string ViewRulersText => Loc.T(Settings.ShowRulers ? "View.HideRulers" : "View.ShowRulers");
+    public string ViewGuidesText => Loc.T(Settings.ShowGuides ? "View.HideGuides" : "View.ShowGuides");
+    public string ViewLockText => Loc.T(Settings.GuidesLocked ? "View.UnlockGuides" : "View.LockGuides");
+    public bool ViewSnap => Settings.SnapToGuides;
+    public bool ViewHasGuides => IsStudio && Studio.HasGuides;
+
+    public void RefreshViewMenu()
+    {
+        foreach (var n in new[] { nameof(ViewTransformText), nameof(ViewRulersText), nameof(ViewGuidesText), nameof(ViewLockText), nameof(ViewSnap), nameof(ViewHasGuides) })
+            OnPropertyChanged(n);
+    }
+
+    private void ViewChanged()
+    {
+        SaveSettings();
+        Annotate.NotifyView();
+        Design.NotifyView();
+        RefreshViewMenu();
+    }
+
+    [RelayCommand] private void ViewToggleTransform() { Settings.ShowTransform = !Settings.ShowTransform; ViewChanged(); }
+    [RelayCommand] private void ViewToggleRulers() { Settings.ShowRulers = !Settings.ShowRulers; ViewChanged(); RulersChanged?.Invoke(); }
+    [RelayCommand] private void ViewToggleGuides() { Settings.ShowGuides = !Settings.ShowGuides; ViewChanged(); }
+    [RelayCommand] private void ViewToggleLock() { Settings.GuidesLocked = !Settings.GuidesLocked; ViewChanged(); }
+    [RelayCommand] private void ViewToggleSnap() { Settings.SnapToGuides = !Settings.SnapToGuides; ViewChanged(); }
+    [RelayCommand] private void ViewClearGuides() { if (IsStudio) Studio.ClearGuides(); RefreshViewMenu(); }
+    /// <summary>The rulers shown or hidden from the menu: the studio draws them again.</summary>
+    public event Action? RulersChanged;
+
     private void FileNew()
     {
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }

@@ -13,6 +13,27 @@
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <!-- the mouse over a tool: a neutral light square and a dark icon (like Photoshop) — no accent; the tool in use keeps its accent frame -->
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5" />
+                            <Border x:Name="Hover" CornerRadius="4" Margin="2" Background="{DynamicResource RailHoverBrush}" Visibility="Collapsed" />
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Hover" Property="Visibility" Value="Visible" />
+                                <Setter Property="Foreground" Value="{DynamicResource RailHoverInkBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.4" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
     </UserControl.Resources>
     <DockPanel>
@@ -163,6 +184,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="14" />
                 <ColumnDefinition x:Name="PanelCol" Width="340" />
             </Grid.ColumnDefinitions>
@@ -183,7 +205,7 @@
                             </Style>
                         </Button.Style>
                         <!-- the black arrow of Illustrator -->
-                        <Path Data="M0,0 L0,15 L4,11.4 L6.8,17.6 L9.2,16.5 L6.5,10.5 L11.5,10.5 Z" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="12" Height="18" Stretch="Uniform" />
+                        <Path Data="M0,0 L0,15 L4,11.4 L6.8,17.6 L9.2,16.5 L6.5,10.5 L11.5,10.5 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="12" Height="18" Stretch="Uniform" />
                     </Button>
                     <Button Command="{Binding UsePenCommand}" ToolTip="{DynamicResource Tool.PenSwitch}" Visibility="{Binding IsKnowledge, Converter={StaticResource BoolToVis}}">
                         <Button.Style>
@@ -196,13 +218,13 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <Path Data="{StaticResource PenNibGeometry}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="18" Height="18" Stretch="Uniform" RenderTransformOrigin="0.5,0.5">
+                        <Path Data="{StaticResource PenNibGeometry}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" RenderTransformOrigin="0.5,0.5">
                             <Path.RenderTransform><RotateTransform Angle="-45" /></Path.RenderTransform>
                         </Path>
                     </Button>
                     <!-- Shape tools (like Illustrator): the last one picked shows; a long press (or the right button) opens the others -->
                     <Button x:Name="ShapeButton" ToolTip="{DynamicResource Tool.ShapeSwitch}" PreviewMouseLeftButtonDown="OnShapeDown" PreviewMouseLeftButtonUp="OnShapeUp"
-                            PreviewMouseRightButtonDown="OnShapeRight">
+                            PreviewMouseRightButtonDown="OnShapeRight" MouseEnter="OnShapeEnter" MouseLeave="OnShapeLeave">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
                                 <Style.Triggers>
@@ -214,10 +236,10 @@
                             </Style>
                         </Button.Style>
                         <Grid Width="26" Height="24">
-                            <Path x:Name="ShapeIcon" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform"
+                            <Path x:Name="ShapeIcon" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <!-- the small triangle: more tools under it -->
-                            <Path Data="M5,0 L5,5 L0,5 Z" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Opacity="0.8" />
+                            <Path Data="M5,0 L5,5 L0,5 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Opacity="0.8" />
                         </Grid>
                     </Button>
                     <Button Command="{Binding UseBrushCommand}" ToolTip="{DynamicResource Tool.BrushSwitch}">
@@ -231,7 +253,7 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <Path Data="{StaticResource PaintBrushGeometry}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="18" Height="18" Stretch="Uniform" />
+                        <Path Data="{StaticResource PaintBrushGeometry}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" />
                     </Button>
                     <Button Command="{Binding UseCurvatureCommand}" ToolTip="{DynamicResource Tool.Curvature}">
                         <Button.Style>
@@ -246,10 +268,10 @@
                         </Button.Style>
                         <!-- a curve through points -->
                         <Canvas Width="20" Height="18">
-                            <Path Data="M2,15 C5,3 14,3 18,13" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.6" />
-                            <Ellipse Canvas.Left="0" Canvas.Top="13" Width="4" Height="4" Fill="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <Ellipse Canvas.Left="8" Canvas.Top="4" Width="4" Height="4" Fill="{DynamicResource TextFillColorPrimaryBrush}" />
-                            <Ellipse Canvas.Left="16" Canvas.Top="11" Width="4" Height="4" Fill="{DynamicResource TextFillColorPrimaryBrush}" />
+                            <Path Data="M2,15 C5,3 14,3 18,13" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" />
+                            <Ellipse Canvas.Left="0" Canvas.Top="13" Width="4" Height="4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            <Ellipse Canvas.Left="8" Canvas.Top="4" Width="4" Height="4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            <Ellipse Canvas.Left="16" Canvas.Top="11" Width="4" Height="4" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Canvas>
                     </Button>
                     <Button Command="{Binding UseScissorsCommand}" ToolTip="{DynamicResource Tool.Scissors}">
@@ -263,7 +285,7 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C6;" FontSize="16" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8C6;" FontSize="16" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                     </Button>
                     <Button Command="{Binding UseKnifeCommand}" ToolTip="{DynamicResource Tool.Knife}">
                         <Button.Style>
@@ -277,8 +299,45 @@
                             </Style>
                         </Button.Style>
                         <!-- a blade -->
-                        <Path Data="M2,17 L13,3 C15,1 18,2 17,5 L6,18 Z M13,3 L16,6" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="15" Height="17" Stretch="Uniform" />
+                        <Path Data="M2,17 L13,3 C15,1 18,2 17,5 L6,18 Z M13,3 L16,6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="17" Stretch="Uniform" />
                     </Button>
+                    <!-- Design Mode: Fill and Stroke at the foot of the bar (like Illustrator) — click: in front · double click: a colour ·
+                         ↻ swaps them (Shift+X) · the small squares: black fill, no stroke (D) -->
+                    <Grid Width="36" Height="44" Margin="0,8,0,0" Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
+                        <Grid Width="18" Height="18" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="13,12,0,0" Cursor="Hand" Background="Transparent"
+                              MouseLeftButtonDown="OnStrokeSquareDown" ToolTip="{DynamicResource Color.StrokeTip}">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Setter Property="Panel.ZIndex" Value="0" />
+                                    <Style.Triggers><DataTrigger Binding="{Binding StrokeActive}" Value="True"><Setter Property="Panel.ZIndex" Value="2" /></DataTrigger></Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+                            <Border BorderBrush="{Binding StrokeBrush}" BorderThickness="5" />
+                            <Border BorderBrush="#80808080" BorderThickness="1" />
+                            <Border BorderBrush="#80808080" BorderThickness="1" Margin="5" />
+                            <Line X1="17" Y1="1" X2="1" Y2="17" Stroke="#E53935" StrokeThickness="1.5" Visibility="{Binding StrokeIsNone, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                        <Grid Width="18" Height="18" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,3,0,0" Cursor="Hand" Panel.ZIndex="1"
+                              MouseLeftButtonDown="OnFillSquareDown" ToolTip="{DynamicResource Color.FillTip}">
+                            <Border Background="{Binding FillBrush}" BorderBrush="#80808080" BorderThickness="1" />
+                            <Line X1="17" Y1="1" X2="1" Y2="17" Stroke="#E53935" StrokeThickness="1.5" Visibility="{Binding FillIsNone, Converter={StaticResource BoolToVis}}" />
+                        </Grid>
+                        <!-- ↻ swap -->
+                        <Button Command="{Binding SwapColorsCommand}" Template="{StaticResource BareButton}" Cursor="Hand" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Width="11" Height="11" Margin="0,1,0,0" ToolTip="{DynamicResource Color.SwapTip}">
+                            <Path Data="M1,7 A6,6 0 0 1 7,1 M5,0 L7.5,1 L5.5,3 M10,4 A6,6 0 0 1 4,10 M6,11 L3.5,10 L5.5,8" Stroke="{DynamicResource TextFillColorPrimaryBrush}"
+                                  StrokeThickness="1.1" Width="10" Height="10" Stretch="Uniform" />
+                        </Button>
+                        <!-- default colours -->
+                        <Button Command="{Binding DefaultColorsCommand}" Template="{StaticResource BareButton}" Cursor="Hand" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                Width="11" Height="11" Margin="1,0,0,1" ToolTip="{DynamicResource Color.DefaultTip}">
+                            <Grid Width="10" Height="10">
+                                <Border Width="6" Height="6" HorizontalAlignment="Right" VerticalAlignment="Bottom" BorderBrush="{DynamicResource TextFillColorPrimaryBrush}" BorderThickness="1.2" />
+                                <Border Width="6" Height="6" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Grid>
+                        </Button>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -414,17 +473,7 @@
                                     <Button Command="{Binding ToggleOriginalCommand}" Padding="9,6" ToolTip="{DynamicResource Ann.Original}">
                                         <TextBlock Style="{StaticResource Icon}" Text="&#xEB9F;" FontSize="12" Foreground="White" />
                                     </Button>
-                                    <Border Width="1" Margin="8,4" Background="#44FFFFFF" />
-                                    <!-- rulers (Ctrl+R), guides (Ctrl+;), snapping to the guides -->
-                                    <ToggleButton IsChecked="{Binding ShowRulers}" Padding="8,6" Margin="0,0,4,0" Focusable="False" ToolTip="{DynamicResource Guides.Rulers}">
-                                        <Path Data="M0,4 L16,4 L16,10 L0,10 Z M3,4 L3,7 M6,4 L6,8 M9,4 L9,7 M12,4 L12,8" Stroke="White" StrokeThickness="1.2" Width="16" Height="12" />
-                                    </ToggleButton>
-                                    <ToggleButton IsChecked="{Binding ShowGuides}" Padding="8,6" Margin="0,0,4,0" Focusable="False" ToolTip="{DynamicResource Guides.Show}">
-                                        <Path Data="M0,4 L16,4 M0,11 L16,11 M5,0 L5,15 M12,0 L12,15" Stroke="#FF29B6F6" StrokeThickness="1.3" Width="16" Height="15" />
-                                    </ToggleButton>
-                                    <ToggleButton IsChecked="{Binding SnapToGuides}" Padding="8,6" Focusable="False" ToolTip="{DynamicResource Guides.Snap}">
-                                        <Path Data="M2,1 L2,8 A5,5 0 0 0 12,8 L12,1 L9,1 L9,8 A2,2 0 0 1 5,8 L5,1 Z" Fill="White" Width="14" Height="14" Stretch="Uniform" />
-                                    </ToggleButton>
+                                    <!-- the rulers, the guides and the snapping are in View (the menu of the top bar) -->
                                 </StackPanel>
                             </Border>
 
@@ -499,8 +548,22 @@
                 </Border>
             </DockPanel>
 
+            <!-- ============ a thin bar of panels beside the picture (like Illustrator's docked icons); Character first — its panel comes with the work on text ============ -->
+            <Border Grid.Column="3" Style="{StaticResource Card}" Padding="3,6" Margin="10,0,0,0" CornerRadius="9" Width="38" VerticalAlignment="Stretch" FlowDirection="LeftToRight">
+                <StackPanel>
+                    <Button Style="{StaticResource RailButton}" Width="30" Height="30" Click="OnCharacterPanel" ToolTip="{DynamicResource Panels.Character}">
+                        <!-- A| -->
+                        <Grid Width="18" Height="16">
+                            <TextBlock Text="A" FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                       HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,-2,0,0" />
+                            <Border Width="1.4" Height="14" HorizontalAlignment="Right" Margin="0,0,1,0" Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
+            </Border>
+
             <!-- ============ the panel's edge: drag to change its width (double-click: back to normal) ============ -->
-            <Thumb x:Name="PanelThumb" Grid.Column="3" Cursor="SizeWE" DragDelta="OnPanelDrag" DragCompleted="OnPanelDragDone"
+            <Thumb x:Name="PanelThumb" Grid.Column="4" Cursor="SizeWE" DragDelta="OnPanelDrag" DragCompleted="OnPanelDragDone"
                    MouseDoubleClick="OnPanelReset" Focusable="False" ToolTip="{DynamicResource Panel.Resize}">
                 <Thumb.Template>
                     <ControlTemplate TargetType="Thumb">
@@ -516,7 +579,7 @@
             </Thumb>
 
             <!-- ============ side panel ============ -->
-            <ScrollViewer x:Name="PanelScroll" Grid.Column="4" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer x:Name="PanelScroll" Grid.Column="5" VerticalScrollBarVisibility="Auto">
                 <!-- the cards end before the scroll bar (it no longer lies over them) -->
                 <StackPanel Margin="0,0,14,0">
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10">
@@ -674,12 +737,45 @@
                     <!-- Brushes (like the Illustrator Brushes panel): list, double-click edits, + adds -->
                     <Border Style="{StaticResource Card}" Padding="14" Margin="0,0,0,10" Visibility="{Binding IsBrushTool, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
+                            <!-- Brushes [+] … [⌄]: + makes a brush; the arrow folds the list (the brush's settings stay shown) -->
                             <DockPanel Margin="0,0,0,8">
-                                <Button DockPanel.Dock="Right" Command="{Binding AddBrushCommand}" Padding="8,4" ToolTip="{DynamicResource Brushes.Add}">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Command="{Binding ToggleBrushesCommand}" ToolTip="{DynamicResource Panel.FoldList}">
+                                    <TextBlock FontSize="10">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                <Setter Property="Text" Value="&#xE76C;" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding BrushesOpen}" Value="True"><Setter Property="Text" Value="&#xE70D;" /></DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                 </Button>
-                                <TextBlock Text="{DynamicResource Brushes.Title}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{DynamicResource Brushes.Title}" Style="{StaticResource SectionTitle}" Margin="0" VerticalAlignment="Center" />
+                                    <Button Command="{Binding AddBrushCommand}" Style="{StaticResource PanelIconButton}" Margin="8,0,0,0" ToolTip="{DynamicResource Brushes.Add}">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
                             </DockPanel>
+                            <!-- folded: the brush in use (a click opens the list) -->
+                            <Button Command="{Binding ToggleBrushesCommand}" Template="{StaticResource BareButton}" Cursor="Hand" HorizontalContentAlignment="Stretch" FlowDirection="LeftToRight"
+                                    Visibility="{Binding BrushesOpen, Converter={StaticResource InverseBoolToVis}}" ToolTip="{DynamicResource Brushes.OpenList}" Margin="0,0,0,10">
+                                <Border Padding="7,5" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="Transparent">
+                                    <DockPanel DataContext="{Binding BrushInUse}">
+                                        <Grid Width="26" Height="22" Margin="0,0,10,0">
+                                            <Border BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" CornerRadius="3" />
+                                            <Ellipse Width="17" Height="{Binding Roundness, Converter={StaticResource NibHeight}, ConverterParameter=17}"
+                                                     Fill="{DynamicResource TextFillColorPrimaryBrush}" RenderTransformOrigin="0.5,0.5">
+                                                <Ellipse.RenderTransform><RotateTransform Angle="{Binding Angle, Converter={StaticResource Negate}}" /></Ellipse.RenderTransform>
+                                            </Ellipse>
+                                        </Grid>
+                                        <TextBlock Text="{Binding AngleText}" FontSize="12" Width="38" VerticalAlignment="Center" Opacity="0.85" />
+                                        <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </Border>
+                            </Button>
+                            <StackPanel Visibility="{Binding BrushesOpen, Converter={StaticResource BoolToVis}}">
                             <ListBox x:Name="BrushListBox" ItemsSource="{Binding BrushList}" MaxHeight="230" FlowDirection="LeftToRight" HorizontalContentAlignment="Stretch"
                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent" BorderThickness="1"
                                      BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Focusable="False" AllowDrop="True"
@@ -692,6 +788,8 @@
                                         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=OneWay}" />
                                         <EventSetter Event="PreviewMouseLeftButtonDown" Handler="OnBrushClick" />
                                         <EventSetter Event="PreviewMouseMove" Handler="OnBrushDragMove" />
+                                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnBrushRightDown" />
+                                        <EventSetter Event="PreviewMouseRightButtonUp" Handler="OnBrushRightUp" />
                                     </Style>
                                 </ListBox.ItemContainerStyle>
                                 <ListBox.ItemTemplate>
@@ -702,12 +800,58 @@
                                                 Visibility="{Binding DropAbove, Converter={StaticResource BoolToVis}}" />
                                         <Border Height="2" VerticalAlignment="Bottom" Margin="0,0,0,-4" Background="{DynamicResource BrandBrush}" IsHitTestVisible="False"
                                                 Visibility="{Binding DropBelow, Converter={StaticResource BoolToVis}}" />
-                                        <DockPanel ToolTip="{Binding Details}">
+                                        <!-- picked with Ctrl + right click (to be grouped) -->
+                                        <Border CornerRadius="3" Margin="-4,-2" BorderThickness="1" IsHitTestVisible="False"
+                                                Visibility="{Binding IsMarked, Converter={StaticResource BoolToVis}}" BorderBrush="{DynamicResource BrandBrush}" Background="{DynamicResource BrandSoftBrush}" />
+                                        <!-- a group's row: the arrow, a folder, its name -->
+                                        <DockPanel Visibility="{Binding IsGroup, Converter={StaticResource BoolToVis}}" Background="Transparent">
                                             <DockPanel.ContextMenu>
                                                 <ContextMenu>
                                                     <MenuItem Header="{DynamicResource Brushes.Rename}" Click="OnBrushRenameMenu" InputGestureText="F2" />
+                                                    <MenuItem Header="{DynamicResource Brushes.Ungroup}" Click="OnBrushUngroupMenu" />
+                                                    <Separator />
+                                                    <MenuItem Header="{DynamicResource Brushes.DeleteGroup}" Click="OnBrushDeleteMenu" IsEnabled="{Binding CanDelete}">
+                                                        <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
+                                                    </MenuItem>
+                                                </ContextMenu>
+                                            </DockPanel.ContextMenu>
+                                            <TextBlock FontSize="9" Width="14" Margin="2,0,4,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Icon}">
+                                                        <Setter Property="Text" Value="&#xE70D;" />
+                                                        <Style.Triggers><DataTrigger Binding="{Binding IsFolded}" Value="True"><Setter Property="Text" Value="&#xE76C;" /></DataTrigger></Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE8B7;" FontSize="14" Foreground="#E8B84A" Margin="0,0,8,0" />
+                                            <Grid>
+                                                <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                           Visibility="{Binding IsRenaming, Converter={StaticResource InverseBoolToVis}}" />
+                                                <TextBox Text="{Binding EditName, UpdateSourceTrigger=PropertyChanged}" FontSize="12.5" Padding="4,1" MinHeight="0"
+                                                         Visibility="{Binding IsRenaming, Converter={StaticResource BoolToVis}}"
+                                                         KeyDown="OnRenameKey" LostFocus="OnRenameLost" IsVisibleChanged="OnRenameShown" />
+                                            </Grid>
+                                        </DockPanel>
+                                        <!-- a brush dragged onto a group's row goes into it -->
+                                        <Border CornerRadius="3" Margin="-4,-2" BorderThickness="1.5" BorderBrush="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                Visibility="{Binding DropInto, Converter={StaticResource BoolToVis}}" />
+                                        <DockPanel ToolTip="{Binding Details}" Visibility="{Binding IsBrush, Converter={StaticResource BoolToVis}}">
+                                            <DockPanel.Style>
+                                                <Style TargetType="DockPanel">
+                                                    <Style.Triggers><DataTrigger Binding="{Binding InGroup}" Value="True"><Setter Property="Margin" Value="18,0,0,0" /></DataTrigger></Style.Triggers>
+                                                </Style>
+                                            </DockPanel.Style>
+                                            <DockPanel.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="{Binding PinText}" Click="OnBrushPinMenu">
+                                                        <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE718;" FontSize="13" /></MenuItem.Icon>
+                                                    </MenuItem>
+                                                    <MenuItem Header="{DynamicResource Brushes.Rename}" Click="OnBrushRenameMenu" InputGestureText="F2" />
                                                     <MenuItem Header="{DynamicResource Brushes.Edit}" Click="OnBrushEditMenu" />
                                                     <MenuItem Header="{DynamicResource Brushes.Duplicate}" Click="OnBrushDuplicateMenu" />
+                                                    <Separator />
+                                                    <MenuItem Header="{DynamicResource Brushes.Group}" Click="OnBrushGroupMenu" InputGestureText="Ctrl+G" />
+                                                    <MenuItem Header="{DynamicResource Brushes.Ungroup}" Click="OnBrushUngroupMenu" Visibility="{Binding InGroup, Converter={StaticResource BoolToVis}}" />
                                                     <Separator />
                                                     <MenuItem Header="{DynamicResource Brushes.Delete}" Click="OnBrushDeleteMenu" IsEnabled="{Binding CanDelete}">
                                                         <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
@@ -726,6 +870,9 @@
                                             </Grid>
                                             <!-- angle (from the brush's settings, not its name) -->
                                             <TextBlock Text="{Binding AngleText}" FontSize="12" Width="38" VerticalAlignment="Center" Opacity="0.85" />
+                                            <!-- pinned to its place -->
+                                            <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE718;" FontSize="11" Opacity="0.75" Margin="6,0,2,0"
+                                                       Visibility="{Binding IsPinned, Converter={StaticResource BoolToVis}}" ToolTip="{DynamicResource Brushes.Pinned}" />
                                             <!-- name; a box in its place while renaming -->
                                             <Grid>
                                                 <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -740,6 +887,7 @@
                                 </ListBox.ItemTemplate>
                             </ListBox>
                             <TextBlock Text="{DynamicResource Brushes.Hint}" Style="{StaticResource Muted}" FontSize="11" Margin="0,6,0,8" />
+                            </StackPanel>
                             <Grid Margin="0,2">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="70" /><ColumnDefinition Width="*" /><ColumnDefinition Width="44" /></Grid.ColumnDefinitions>
                                 <TextBlock Text="{DynamicResource Brush.Size}" VerticalAlignment="Center" FontSize="12" />
@@ -879,7 +1027,24 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
                                     <DockPanel>
-                                        <TextBlock Text="#" FontSize="14" VerticalAlignment="Center" Margin="0,0,6,0" Opacity="0.7" />
+                                        <!-- one click copies the colour's code (#RRGGBB); a ✓ says it was copied, then the icon comes back -->
+                                        <Button x:Name="CopyHexButton" Click="OnCopyHex" Template="{StaticResource BareButton}" Cursor="Hand" Width="22" Height="22" Margin="0,0,6,0"
+                                                VerticalAlignment="Center" ToolTip="{DynamicResource Color.CopyTip}" IsEnabled="{Binding ActiveHexText, Converter={StaticResource NonEmptyToBool}}">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Style.Triggers><Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35" /></Trigger></Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                            <Grid Background="Transparent">
+                                                <TextBlock x:Name="CopyGlyph" Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="13" HorizontalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                                    <TextBlock.RenderTransform><ScaleTransform /></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                                <TextBlock x:Name="CopiedGlyph" Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="13" FontWeight="Bold" Foreground="#4CAF7A" HorizontalAlignment="Center"
+                                                           RenderTransformOrigin="0.5,0.5" Opacity="0">
+                                                    <TextBlock.RenderTransform><ScaleTransform ScaleX="0.4" ScaleY="0.4" /></TextBlock.RenderTransform>
+                                                </TextBlock>
+                                            </Grid>
+                                        </Button>
                                         <TextBox x:Name="HexBox" Text="{Binding ActiveHexText, Mode=OneWay}" FontSize="13" Padding="6,3" MinHeight="0" MaxLength="7"
                                                  KeyDown="OnHexKey" LostKeyboardFocus="OnHexLost" FontFamily="Consolas" />
                                     </DockPanel>
@@ -912,7 +1077,14 @@
                                     <Button Style="{StaticResource PanelIconButton}" Command="{Binding LocateObjectCommand}" ToolTip="{DynamicResource Layers.Locate}"><TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="13" /></Button>
                                     <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewSublayerCommand}" ToolTip="{DynamicResource Layers.NewSub}"><TextBlock Style="{StaticResource Icon}" Text="&#xE8F4;" FontSize="13" /></Button>
                                     <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewLayerCommand}" ToolTip="{DynamicResource Layers.New}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
-                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding DeleteLayerSelectionCommand}" ToolTip="{DynamicResource Layers.Delete}"><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" /></Button>
+                                    <!-- the bin: a row dragged onto it goes -->
+                                    <Button x:Name="LayersBin" Style="{StaticResource PanelIconButton}" Command="{Binding DeleteLayerSelectionCommand}" ToolTip="{DynamicResource Layers.Delete}"
+                                            AllowDrop="True" DragOver="OnBinDragOver" DragLeave="OnBinDragLeave" Drop="OnBinDrop">
+                                        <Grid>
+                                            <Border x:Name="BinGlow" CornerRadius="4" Margin="-5,-4" Background="{DynamicResource BrandSoftBrush}" BorderBrush="{DynamicResource BrandBrush}" BorderThickness="1" Visibility="Collapsed" />
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" />
+                                        </Grid>
+                                    </Button>
                                 </StackPanel>
                                 <TextBlock Text="{Binding LayersCount}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
                             </DockPanel>
@@ -942,7 +1114,18 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <Border x:Name="Row" Height="30" Background="Transparent" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="0,0,0,1"
-                                                    MouseLeftButtonDown="OnLayerRowDown" MouseMove="OnLayerRowMove" Drop="OnLayerRowDrop" AllowDrop="True">
+                                                    MouseLeftButtonDown="OnLayerRowDown" MouseMove="OnLayerRowMove" Drop="OnLayerRowDrop" DragOver="OnLayerRowDragOver" DragLeave="OnLayerRowDragLeave" AllowDrop="True">
+                                                <Border.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="{DynamicResource Layers.RenameItem}" Click="OnLayerRenameMenu" />
+                                                        <MenuItem Header="{DynamicResource Layers.Ungroup}" InputGestureText="Shift+Ctrl+G" Click="OnLayerUngroupMenu"
+                                                                  Visibility="{Binding IsGroup, Converter={StaticResource BoolToVis}}" />
+                                                        <Separator />
+                                                        <MenuItem Header="{DynamicResource Lib.Delete}" Click="OnLayerDeleteMenu">
+                                                            <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
+                                                        </MenuItem>
+                                                    </ContextMenu>
+                                                </Border.ContextMenu>
                                                 <Grid>
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="26" />
@@ -954,6 +1137,13 @@
                                                         <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="24" />
                                                     </Grid.ColumnDefinitions>
+                                                    <!-- where a dragged row will land: a thin line above / below, or a frame (into a layer or a group) -->
+                                                    <Border Grid.ColumnSpan="8" Height="2" VerticalAlignment="Top" Margin="0,-1,0,0" Background="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                            Panel.ZIndex="5" Visibility="{Binding DropAbove, Converter={StaticResource BoolToVis}}" />
+                                                    <Border Grid.ColumnSpan="8" Height="2" VerticalAlignment="Bottom" Margin="0,0,0,-1" Background="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                            Panel.ZIndex="5" Visibility="{Binding DropBelow, Converter={StaticResource BoolToVis}}" />
+                                                    <Border Grid.ColumnSpan="8" BorderThickness="1.5" BorderBrush="{DynamicResource BrandBrush}" IsHitTestVisible="False"
+                                                            Panel.ZIndex="5" Visibility="{Binding DropInto, Converter={StaticResource BoolToVis}}" />
                                                     <Button Grid.Column="0" Style="{StaticResource RowIconButton}" Command="{Binding DataContext.ToggleRowHiddenCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Layers.Eye}">
                                                         <TextBlock x:Name="Eye" Style="{StaticResource Icon}" Text="&#xE7B3;" FontSize="12" />
                                                     </Button>
@@ -1037,7 +1227,7 @@
                 </StackPanel>
             </ScrollViewer>
             <!-- folded: a slim bar with the arrow that opens it again -->
-            <Border x:Name="PanelFolded" Grid.Column="4" Style="{StaticResource Card}" Padding="3,8" CornerRadius="10" Visibility="Collapsed" VerticalAlignment="Stretch">
+            <Border x:Name="PanelFolded" Grid.Column="5" Style="{StaticResource Card}" Padding="3,8" CornerRadius="10" Visibility="Collapsed" VerticalAlignment="Stretch">
                 <Button Click="OnFoldPanel" Padding="5,4" VerticalAlignment="Top" HorizontalAlignment="Center" ToolTip="{DynamicResource Panel.Open}" Focusable="False">
                     <Path Data="M6,1 L2,5 L6,9" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="8" Height="10" />
                 </Button>

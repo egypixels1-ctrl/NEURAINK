@@ -50,12 +50,26 @@ public sealed partial class BrushItem : ObservableObject
 {
     public required BrushTip Tip { get; init; }
     public required int Index { get; init; }
-    public string Name => Tip.Name;
+    public string Name => Group?.Name ?? Tip.Name;
+    /// <summary>A group's row (its name, the arrow that folds it) instead of a brush.</summary>
+    public BrushGroup? Group { get; init; }
+    public bool IsGroup => Group != null;
+    public bool IsBrush => Group == null;
+    public bool IsFolded => Group?.Folded ?? false;
+    /// <summary>A brush inside a group (shown a little to the right).</summary>
+    public bool InGroup { get; init; }
+    /// <summary>Pinned to its place in the list (Pin / Unpin).</summary>
+    public bool IsPinned => Group == null && Tip.Pin != null;
+    public string PinText => Loc.T(IsPinned ? "Brushes.Unpin" : "Brushes.Pin");
+    /// <summary>Picked with Ctrl + right click (to be grouped).</summary>
+    [ObservableProperty] private bool _isMarked;
+    /// <summary>A brush dragged over a group's row goes into it (a frame shows).</summary>
+    [ObservableProperty] private bool _dropInto;
     /// <summary>The angle, from the brush's settings (not from its name).</summary>
     public string AngleText => Tip.Roundness >= 0.99 ? "●" : $"{Tip.Angle:0}°";
     [ObservableProperty] private bool _isRenaming;
     [ObservableProperty] private string _editName = "";
-    public void Refresh() { OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(AngleText)); OnPropertyChanged(nameof(Angle)); OnPropertyChanged(nameof(Details)); }
+    public void Refresh() { OnPropertyChanged(nameof(Name)); OnPropertyChanged(nameof(AngleText)); OnPropertyChanged(nameof(Angle)); OnPropertyChanged(nameof(Details)); OnPropertyChanged(nameof(Roundness)); }
     public double Angle => Tip.Angle;
     public double Roundness => Tip.Roundness;
     public string Details => $"{Tip.Angle:0}° · {Tip.Roundness * 100:0}% · {Tip.Size:0} · {Tip.Opacity * 100:0}%";
@@ -937,8 +951,24 @@ public sealed partial class AnnotateViewModel : ObservableObject
         BrushList.Clear();
         var list = _main.Settings.Brushes;
         if (list.Count == 0) list.AddRange(BrushTip.Defaults());
-        for (int i = 0; i < list.Count; i++) BrushList.Add(new BrushItem { Tip = list[i], Index = i, IsSelected = i == _main.Settings.BrushIndex, CanDelete = list.Count > 1 });
+        ArrangeBrushes();
+        // the rows: the brushes, a group as its row then (unless folded) its brushes a little to the right
+        for (int i = 0; i < list.Count; i++)
+        {
+            var b = list[i];
+            if (b.Group != null && _main.Settings.BrushGroups.FirstOrDefault(g => g.Id == b.Group) is { } g)
+            {
+                if (i == 0 || list[i - 1].Group != b.Group)
+                    BrushList.Add(new BrushItem { Tip = new BrushTip { Name = g.Name }, Index = -1, Group = g, CanDelete = list.Count(x => x.Group != g.Id) > 0 });
+                if (g.Folded) continue;
+            }
+            BrushList.Add(new BrushItem
+            {
+                Tip = b, Index = i, IsSelected = i == _main.Settings.BrushIndex, CanDelete = list.Count > 1, InGroup = b.Group != null, IsMarked = _markedBrushes.Contains(b),
+            });
+        }
         OnPropertyChanged(nameof(BrushSize));
+        OnPropertyChanged(nameof(BrushInUse));
     }
 
     private DateTime _lastBrushSave;
@@ -954,6 +984,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private void SelectBrush(BrushItem? b)
     {
         if (b == null) return;
+        if (b.IsGroup) { ToggleBrushGroup(b); return; }
         // Ctrl + click: the picked strokes take this brush as it is (no new brush)
         if (CtrlDown && BrushTargets().Count > 0)
         {
@@ -980,10 +1011,14 @@ public sealed partial class AnnotateViewModel : ObservableObject
     private void EditBrush(BrushItem? b)
     {
         if (b == null || EditBrushDialog == null) return;
+        if (b.IsGroup) { RenameBrush(b); return; }
         // Ctrl held when the options open, over picked strokes: what is set there goes to a new brush of those strokes
         bool ctrl = CtrlDown && BrushTargets().Count > 0;
         var r = EditBrushDialog(b.Tip.Copy(), false);
         if (r == null) return;
+        // its group and its pinned place stay
+        r.Tip.Group = b.Tip.Group;
+        r.Tip.Pin = b.Tip.Pin;
         if (ctrl && !r.Delete)
         {
             var targets = BrushTargets();
@@ -1046,8 +1081,10 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (b == null) return;
         _lastBrushStep = DateTime.MinValue;
         BrushCheckpoint();
+        if (b.IsGroup) return;
         var c = b.Tip.Copy();
         c.Name += " 2";
+        c.Group = b.Tip.Group;
         _main.Settings.Brushes.Insert(b.Index + 1, c);
         _main.Settings.BrushIndex = b.Index + 1;
         _main.SaveSettings();
@@ -1081,7 +1118,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         b ??= BrushList.FirstOrDefault(x => x.IsSelected);
         if (b == null) return;
         foreach (var x in BrushList) x.IsRenaming = false;
-        b.EditName = b.Tip.Name;
+        b.EditName = b.Name;
         b.IsRenaming = true;
     }
 
@@ -1089,6 +1126,13 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         if (!b.IsRenaming) return;
         b.IsRenaming = false;
+        if (keep && !string.IsNullOrWhiteSpace(b.EditName) && b.Group is { } g)
+        {
+            g.Name = b.EditName.Trim();
+            _main.SaveSettings();
+            LoadBrushes();
+            return;
+        }
         if (keep && !string.IsNullOrWhiteSpace(b.EditName))
         {
             b.Tip.Name = b.EditName.Trim();

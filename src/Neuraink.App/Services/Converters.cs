@@ -34,6 +34,13 @@ public sealed class NonEmptyToVisibilityConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
 }
 
+/// <summary>True when the text is not empty.</summary>
+public sealed class NonEmptyToBoolConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) => value is string s && s.Trim().Length > 0;
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
+}
+
 /// <summary>Visible when every bound value is true.</summary>
 public sealed class AllTrueToVisibilityConverter : IMultiValueConverter
 {

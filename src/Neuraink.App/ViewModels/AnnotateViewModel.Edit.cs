@@ -33,21 +33,6 @@ public sealed partial class AnnotateViewModel
 
     // ================================================================== Brushes: put in order by dragging (right button)
     /// <summary>A brush dropped above (or below) another one: the list takes the new order; the brush in use stays in use.</summary>
-    public void MoveBrush(BrushItem from, BrushItem to, bool after)
-    {
-        if (from == to) return;
-        var list = _main.Settings.Brushes;
-        var inUse = Tip;
-        int a = list.IndexOf(from.Tip);
-        if (a < 0 || !list.Contains(to.Tip)) return;
-        list.RemoveAt(a);
-        int b = list.IndexOf(to.Tip) + (after ? 1 : 0);
-        list.Insert(Math.Clamp(b, 0, list.Count), from.Tip);
-        _main.Settings.BrushIndex = Math.Max(0, list.IndexOf(inUse));
-        LoadBrushes();
-        _main.SaveSettings();
-    }
-
     // ================================================================== Select All (Ctrl+A), like Illustrator
     /// <summary>Everything on the artboard that is shown and not locked (drawings and pictures); the Selection tool comes up.</summary>
     public void SelectAll()

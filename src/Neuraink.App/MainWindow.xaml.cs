@@ -21,9 +21,20 @@ public partial class MainWindow : Window
         }
         // unsaved tabs of Letter Segmentation: save them, leave them, or stay
         // the program's own top bar: a maximized window keeps its edges on the screen, the button shows restore
+        // View: a word of the bar like the pages; its menu opens under it
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is ViewModels.MainViewModel old) old.MenuRequested -= OpenBarMenu;
+            if (e.NewValue is ViewModels.MainViewModel vm) vm.MenuRequested += OpenBarMenu;
+        };
         StateChanged += (_, _) => UpdateWindowState();
         Loaded += (_, _) => UpdateWindowState();
-        Closing += (_, e) => { if (DataContext is ViewModels.MainViewModel vm && !vm.ConfirmClose()) e.Cancel = true; };
+        Closing += (_, e) =>
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            if (!vm.ConfirmClose()) { e.Cancel = true; return; }
+            if (!ViewModels.MainViewModel.Unattended) SavePlacement(vm);
+        };
         // the mouse's back / forward buttons and Alt + ← / →: the pages seen before, like Windows (each page as it was left)
         PreviewMouseDown += (_, e) =>
         {
@@ -53,13 +64,61 @@ public partial class MainWindow : Window
         };
     }
 
+    /// <summary>
+    /// The window opens as it was closed: maximized, or at its place and size (kept inside a screen that is there — a screen
+    /// taken away or a smaller resolution brings it back where it can be seen).
+    /// </summary>
+    public void RestorePlacement(Neuraink.Core.AppSettings st)
+    {
+        if (st.WindowWidth >= 200 && st.WindowHeight >= 200)
+        {
+            double vl = SystemParameters.VirtualScreenLeft, vt = SystemParameters.VirtualScreenTop;
+            double vw = SystemParameters.VirtualScreenWidth, vh = SystemParameters.VirtualScreenHeight;
+            double w = Math.Min(st.WindowWidth, vw), h = Math.Min(st.WindowHeight, vh);
+            double l = st.WindowLeft, t = st.WindowTop;
+            // at least its top bar on a screen
+            if (l + w < vl + 80 || l > vl + vw - 80 || t < vt || t > vt + vh - 60)
+            {
+                var a = SystemParameters.WorkArea;
+                w = Math.Min(w, a.Width); h = Math.Min(h, a.Height);
+                l = a.Left + (a.Width - w) / 2; t = a.Top + (a.Height - h) / 2;
+            }
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            MinWidth = Math.Min(MinWidth, w); MinHeight = Math.Min(MinHeight, h);
+            Left = l; Top = t; Width = w; Height = h;
+        }
+        if (st.WindowMaximized) WindowState = WindowState.Maximized;
+    }
+
+    private void SavePlacement(ViewModels.MainViewModel vm)
+    {
+        var st = vm.Settings;
+        // the size it comes back to from maximized (Windows keeps it), or minimized: the state before
+        var r = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
+        st.WindowMaximized = WindowState == WindowState.Maximized || WindowState == WindowState.Minimized && _wasMaximized;
+        if (!r.IsEmpty && r.Width >= 200 && r.Height >= 200) { st.WindowLeft = r.Left; st.WindowTop = r.Top; st.WindowWidth = r.Width; st.WindowHeight = r.Height; }
+        vm.SaveSettings();
+    }
+
+    private bool _wasMaximized;
+
     private void UpdateWindowState()
     {
         bool max = WindowState == WindowState.Maximized;
+        if (WindowState != WindowState.Minimized) _wasMaximized = max;
         var t = SystemParameters.WindowResizeBorderThickness;
         Root.Margin = max ? new Thickness(t.Left + 4, t.Top + 4, t.Right + 4, t.Bottom + 4) : new Thickness(0);
         MaxGlyph.Text = max ? "\uE923" : "\uE922";
         MaxButton.ToolTip = Loc.T(max ? "Win.Restore" : "Win.Maximize");
+    }
+
+    private void OpenBarMenu(ViewModels.NavItem n)
+    {
+        if (TryFindResource("ViewMenu") is not System.Windows.Controls.ContextMenu menu) return;
+        menu.DataContext = DataContext;
+        menu.PlacementTarget = NavBar.ItemContainerGenerator.ContainerFromItem(n) as UIElement ?? NavBar;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     private void OnFileMenu(object sender, RoutedEventArgs e)

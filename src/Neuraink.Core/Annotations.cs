@@ -18,6 +18,9 @@ public sealed class BrushTip
     [JsonPropertyName("taper_len")] public double TaperLength { get; set; } = Taper.DefaultLength;
     [JsonPropertyName("taper_fill")] public double TaperFill { get; set; } = Taper.DefaultFill;
     [JsonPropertyName("taper_bend")] public double TaperBend { get; set; } = Taper.DefaultBend;
+    /// <summary>The Brushes list: the group it is in (its id), and the place it is pinned to (Pin) — neither is copied to strokes.</summary>
+    [JsonPropertyName("group")] public string? Group { get; set; }
+    [JsonPropertyName("pin")] public int? Pin { get; set; }
     public BrushTip Copy() => new()
     {
         Name = Name, Size = Size, Angle = Angle, Roundness = Roundness, Opacity = Opacity,
@@ -117,6 +120,8 @@ public sealed class Annotation
     /// <summary>Guides dragged from the rulers (like Illustrator): horizontal ones (y) and vertical ones (x), in pixels.</summary>
     [JsonPropertyName("guides_h")] public List<double> GuidesH { get; set; } = [];
     [JsonPropertyName("guides_v")] public List<double> GuidesV { get; set; } = [];
+    /// <summary>The names given to groups in the Layers panel (by the group's number).</summary>
+    [JsonPropertyName("group_names")] public Dictionary<string, string> GroupNames { get; set; } = [];
     /// <summary>The layers of the Layers panel, top first (like Illustrator); one "Layer 1" when there are none.</summary>
     [JsonPropertyName("layers")] public List<LayerInfo> Layers { get; set; } = [];
     [JsonPropertyName("savedAt")] public string SavedAt { get; set; } = "";
