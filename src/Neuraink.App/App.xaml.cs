@@ -498,8 +498,13 @@ public partial class App : Application
                 {
                     var a = vm.Annotate;
                     DemoBrush(a);
-                    var segs = a.Ann.Segments.Where(x => x.Stroke is { Count: > 0 }).ToList();
-                    if (segs.Count < 3) { Check(false, "layer-groups: no strokes"); return; }
+                    if (a.Image is { } img)
+                    {
+                        a.UseShape(ShapeBuilder.Ellipse);
+                        a.AddShape(ShapeBuilder.Ellipse, a.ShapeFit(ShapeBuilder.Ellipse, new Point(img.PixelWidth * 0.1, img.PixelHeight * 0.1), new Point(img.PixelWidth * 0.3, img.PixelHeight * 0.3), false, false));
+                    }
+                    var segs = a.Ann.Segments.Where(x => x.Stroke is { Count: > 0 } || x.Shape != null).ToList();
+                    if (segs.Count < 3) { Check(false, $"layer-groups: only {segs.Count} drawings"); return; }
                     a.UseSelect();
                     a.Selection.Clear();
                     a.Selection.Add(segs[0]); a.Selection.Add(segs[1]);
