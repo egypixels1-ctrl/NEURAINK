@@ -3,6 +3,7 @@ using Neuraink.App.Services;
 using Neuraink.Core;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Neuraink.App.ViewModels;
 
@@ -332,7 +333,6 @@ public sealed partial class MainViewModel : ObservableObject
         LoadRecent();
     }
 
-    [CommunityToolkit.Mvvm.Input.RelayCommand]
     // ---- View (like Illustrator's): Transform Controls, Rulers, Guides — shared by both studios
     /// <summary>A menu of the bar was clicked (the window opens it under its word).</summary>
     public event Action<NavItem>? MenuRequested;
@@ -367,6 +367,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>The rulers shown or hidden from the menu: the studio draws them again.</summary>
     public event Action? RulersChanged;
 
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void FileNew()
     {
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
