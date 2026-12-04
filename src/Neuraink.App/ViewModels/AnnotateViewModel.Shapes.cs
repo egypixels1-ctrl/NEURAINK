@@ -126,6 +126,8 @@ public sealed partial class AnnotateViewModel
         var made = NewStroke();
         if (made == null) { Redraw?.Invoke(); return; }
         made.Shape = kind;
+        // Knowledge Studio: a shape takes the colours of the Control bar when they are not the default (black, no stroke)
+        if (!IsDesign && (_fillHex != "#000000" || _strokeHex != None)) ApplyCurrentColors(made);
         made.Fit = fit.Select(c => c.Select(v => Math.Round(v, 2)).ToArray()).ToList();
         made.Fidelity = Fidelity;
         made.Built = true;

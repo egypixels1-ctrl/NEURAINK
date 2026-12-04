@@ -497,4 +497,13 @@
     <sys:String x:Key="Layers.LastOne">لا يمكن حذف آخر طبقة</sys:String>
     <sys:String x:Key="Panels.Character">Character</sys:String>
     <sys:String x:Key="Panels.CharacterSoon">Character — قريبًا</sys:String>
+    <sys:String x:Key="Ann.Delete">Delete</sys:String>
+    <sys:String x:Key="Ann.DeleteTip">حذف هذا التصميم من المكتبة (إلى سلة المحذوفات) وفتح التالي — Shift+Delete</sys:String>
+    <sys:String x:Key="Ann.Deleted">تم حذف «{0}»</sys:String>
+    <sys:String x:Key="Styles.Taken">يوجد خط باسم «{0}» بالفعل.</sys:String>
+    <sys:String x:Key="Styles.Rename">إعادة تسمية الخط</sys:String>
+    <sys:String x:Key="Styles.RenameItem">إعادة تسمية…</sys:String>
+    <sys:String x:Key="Styles.LastOne">لا يمكن حذف آخر خط.</sys:String>
+    <sys:String x:Key="Styles.DeleteAsk">حذف الخط «{0}» وما فيه من {1} تصميم؟&#x0a;يذهب مجلده إلى سلة المحذوفات (وإذا استُعيد منها يعود).</sys:String>
+    <sys:String x:Key="Styles.Add">خط جديد (مجلد في المكتبة)</sys:String>
 </ResourceDictionary>

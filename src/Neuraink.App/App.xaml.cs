@@ -11,6 +11,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        NumberWheel.Register();
         DispatcherUnhandledException += OnUnhandled;
 
         var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
@@ -521,6 +522,24 @@ public partial class App : Application
                     a.MoveRow(item, a.LayerRows.First(r => r.IsGroup && r.GroupId == gid), "into");
                     Check(segs[2].Group == gid, "layer-groups: the drawing did not go into the group");
                     Check(a.Ann.GroupNames.GetValueOrDefault(gid.Value.ToString()) == "Signature", "layer-groups: the name is not in the document");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "delete-design":
+                // Knowledge Studio's Delete: the design's files aside, the next design open, Undo brings it back
+                vm.Go(vm.Annotate);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var a = vm.Annotate;
+                    if (a.Item is not { } item || item.Id >= ArtboardStore.FirstId) { Check(false, "delete-design: no design of the library open"); return; }
+                    var png = item.PathOf(item.Png);
+                    a.DeleteDesignCommand.Execute(null);
+                    Check(!File.Exists(png), "delete-design: the picture is still there");
+                    Check(a.Item?.Id != item.Id, "delete-design: the next design did not open");
+                    Check(a.DeletedText.Length > 0, "delete-design: no Undo bar");
+                    a.UndoDeleteCommand.Execute(null);
+                    Check(File.Exists(png), "delete-design: Undo did not bring the picture back");
+                    Check(a.Item?.Id == item.Id, "delete-design: Undo did not open the design again");
+                    a.DeleteDesignCommand.Execute(null);   // shown with its bar
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "letters-search":

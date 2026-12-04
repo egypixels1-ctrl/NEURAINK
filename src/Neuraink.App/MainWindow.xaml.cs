@@ -53,6 +53,8 @@ public partial class MainWindow : Window
             if (ctrl && !alt)
             {
                 if (key == Key.N && !shift) { vm.FileNewCommand.Execute(null); e.Handled = true; return; }
+                // Ctrl+Q: quit (unsaved work is asked about first, like the window's ×)
+                if (key == Key.Q && !shift) { e.Handled = true; Close(); return; }
                 if (key == Key.O && !shift) { vm.FileOpenCommand.Execute(null); e.Handled = true; return; }
                 if (key == Key.S && shift) { vm.FileSaveAsCommand.Execute(null); e.Handled = true; return; }
                 if (key == Key.P && shift) { vm.FilePlaceCommand.Execute(null); e.Handled = true; return; }

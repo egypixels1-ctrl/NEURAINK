@@ -177,7 +177,8 @@ public sealed class AnnotationStore
             {
                 if (!int.TryParse(Path.GetFileNameWithoutExtension(f), out var id)) continue;
                 var a = Read(f);
-                if (a != null) _states[id] = string.IsNullOrEmpty(a.State) ? "done" : a.State;
+                // "rejected" (Reject is gone — Delete took its place): to do again
+                if (a != null) _states[id] = string.IsNullOrEmpty(a.State) ? "done" : a.State == "rejected" ? "" : a.State;
             }
         }
         catch { }

@@ -8,9 +8,32 @@
     <StackPanel>
         <DockPanel Margin="0,0,0,14">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <ComboBox ItemsSource="{Binding DataContext.LibraryPage.Styles, RelativeSource={RelativeSource AncestorType=Window}}"
-                          SelectedItem="{Binding DataContext.LibraryPage.SelectedStyle, RelativeSource={RelativeSource AncestorType=Window}}"
-                          DisplayMemberPath="Name" MinWidth="150" VerticalAlignment="Center" ToolTip="{DynamicResource Lib.Style}" />
+                <!-- the styles (wide: long names show whole); + adds a style; right click on one: Rename, Delete -->
+                <Grid VerticalAlignment="Center">
+                    <ComboBox x:Name="StyleBox" ItemsSource="{Binding DataContext.LibraryPage.Styles, RelativeSource={RelativeSource AncestorType=Window}}"
+                              SelectedItem="{Binding DataContext.LibraryPage.SelectedStyle, RelativeSource={RelativeSource AncestorType=Window}}"
+                              Width="300" VerticalAlignment="Center" ToolTip="{DynamicResource Lib.Style}">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" Background="Transparent">
+                                    <TextBlock.ContextMenu>
+                                        <ContextMenu>
+                                            <MenuItem Header="{DynamicResource Styles.RenameItem}" Click="OnRenameStyle" />
+                                            <Separator />
+                                            <MenuItem Header="{DynamicResource Lib.Delete}" Click="OnDeleteStyle">
+                                                <MenuItem.Icon><TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="13" Foreground="{StaticResource BadBrush}" /></MenuItem.Icon>
+                                            </MenuItem>
+                                        </ContextMenu>
+                                    </TextBlock.ContextMenu>
+                                </TextBlock>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button HorizontalAlignment="Right" Margin="0,0,30,0" Width="24" Height="24" Padding="0" MinWidth="0" MinHeight="0" Click="OnAddStyle"
+                            ToolTip="{DynamicResource Styles.Add}" Background="Transparent" BorderThickness="0" Focusable="False">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="11" />
+                    </Button>
+                </Grid>
                 <ContentPresenter Content="{Binding Actions, ElementName=Root}" Margin="12,0,0,0" VerticalAlignment="Center" />
             </StackPanel>
             <StackPanel Orientation="Horizontal">

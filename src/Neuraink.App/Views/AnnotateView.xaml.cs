@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -26,7 +27,10 @@ public partial class AnnotateView : UserControl
         Scroller.AllowDrop = true;
         Scroller.DragEnter += OnFileDragOver;
         Scroller.DragOver += OnFileDragOver;
-        Scroller.DragLeave += (_, _) => { if (_fileDrag) { _fileDrag = false; DrawLive(); } };
+        Scroller.DragLeave += (_, _) =>
+        {
+            if (_fileDrag || _brushDropTargets.Count > 0) { _fileDrag = false; _brushDropTargets = []; DrawLive(); }
+        };
         Scroller.Drop += OnFileDrop;
         Unloaded += (_, _) => { if (_vm?.CurrentTab is { } t) OnSavingView(t); Attach(null); };
         // Knowledge Studio ⇄ Design Mode: the same view shows the other studio (its tabs, its zoom)
@@ -119,6 +123,8 @@ public partial class AnnotateView : UserControl
     }
 
     /// <summary>A soft, calm pulse of the yellow "!" when the guidance changes (its light fades a little and comes back).</summary>
+    private void OnHintClosed(object? sender, EventArgs e) => HintToggle.IsChecked = false;
+
     private void PulseHint()
     {
         Dispatcher.BeginInvoke(() =>
@@ -1072,6 +1078,10 @@ public partial class AnnotateView : UserControl
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not BrushItem b) return;
         _brushDownAt = null;
         if (b.IsRenaming) return;
+        // Ctrl + click picks brushes one by one; Shift + click picks a run of them (to be grouped)
+        var mods = Keyboard.Modifiers;
+        if (b.IsBrush && (mods & ModifierKeys.Control) != 0) { _vm.MarkBrush(b); e.Handled = true; return; }
+        if (b.IsBrush && (mods & ModifierKeys.Shift) != 0) { _vm.MarkBrushRun(b); e.Handled = true; return; }
         if (b.IsGroup && e.ClickCount >= 2)
         {
             // a group's row: a click folds it, a double click names it (the fold of the first click undone)
@@ -1081,6 +1091,7 @@ public partial class AnnotateView : UserControl
         else if (e.ClickCount >= 2) _vm.EditBrushCommand.Execute(b);
         else
         {
+            if (_vm.HasMarkedBrushes && !b.IsGroup) _vm.ClearBrushMarks();
             _vm.SelectBrushCommand.Execute(b);
             // held and moved: the brush is dragged to another place of the list
             _brushDownAt = e.GetPosition(BrushListBox);
@@ -1129,25 +1140,6 @@ public partial class AnnotateView : UserControl
     private void OnBrushUngroupMenu(object sender, RoutedEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is BrushItem b) _vm?.UngroupBrushesCommand.Execute(b);
-    }
-
-    // Ctrl + right click picks brushes (to be grouped); the right button alone opens the menu
-    private bool _brushMarking;
-
-    private void OnBrushRightDown(object sender, MouseButtonEventArgs e)
-    {
-        _brushMarking = false;
-        if ((Keyboard.Modifiers & ModifierKeys.Control) == 0 || _vm == null || (sender as FrameworkElement)?.DataContext is not BrushItem b) return;
-        _vm.MarkBrush(b);
-        _brushMarking = true;
-        e.Handled = true;
-    }
-
-    private void OnBrushRightUp(object sender, MouseButtonEventArgs e)
-    {
-        if (!_brushMarking) return;
-        _brushMarking = false;
-        e.Handled = true;
     }
 
     private void OnBrushDuplicateMenu(object sender, RoutedEventArgs e)
@@ -1264,10 +1256,10 @@ public partial class AnnotateView : UserControl
             case Key.F when ctrl: _vm.Paste("front", null); break;
             case Key.B when ctrl: _vm.Paste("back", null); break;
             // Design Mode: Shift+X swaps the fill and stroke colours; X alone (let go without the wheel) brings the other square in front
-            case Key.X when shift && _vm.IsDesign: _vm.SwapColors(); break;
+            case Key.X when shift: _vm.SwapColors(); break;
             case Key.X: if (!_xDown) _xWheel = false; _xDown = true; break;
-            case Key.D when !ctrl && _vm.IsDesign: _vm.DefaultColors(); break;
-            case Key.Oem2 or Key.Divide when !ctrl && _vm.IsDesign: _vm.NoneColor(); break;
+            case Key.D when !ctrl: _vm.DefaultColors(); break;
+            case Key.Oem2 or Key.Divide when !ctrl: _vm.NoneColor(); break;
             case Key.Left or Key.Right or Key.Up or Key.Down when _vm.IsSelectMode && _vm.HasSelection:
             {
                 // the step of Settings (Shift: ten times); a run of presses is drawn smoothly and undone at once
@@ -1289,6 +1281,7 @@ public partial class AnnotateView : UserControl
             case Key.Tab when ctrl: _vm.CycleTab((Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1); break;
             case Key.W when ctrl: _vm.CloseTab(null); break;
             case Key.Tab when _vm.IsKnowledge: _vm.SkipStep(); break;
+            case Key.Delete when shift && _vm.IsKnowledge: _vm.DeleteDesignCommand.Execute(null); break;
             case Key.Delete:
                 if (!(_vm.IsSelectMode ? _vm.DeleteSelection() : _vm.IsCurvatureMode && _vm.CurvPoint >= 0 ? _vm.DeleteCurvPoint() : _vm.DeleteSelectedStroke())) return;
                 break;
@@ -1377,7 +1370,7 @@ public partial class AnnotateView : UserControl
         if ((e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftAlt or Key.RightAlt && _vm?.IsSelectMode == true && _mouse is { } am) UpdateSelectCursor(am);
         if (e.Key == Key.X)
         {
-            if (_xDown && !_xWheel && _vm?.IsDesign == true && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) _vm.SwapActive();
+            if (_xDown && !_xWheel && _vm != null && (Keyboard.Modifiers & ModifierKeys.Shift) == 0) _vm.SwapActive();
             _xDown = false;
             e.Handled = true;
             return;
@@ -1434,9 +1427,9 @@ public partial class AnnotateView : UserControl
         // brush strokes: the letter traced with the calligraphic nib, in its colour
         foreach (var s in _vm.DrawOrder().Where(x => x.Stroke is { Count: > 0 } && x.Brush != null && !_vm.IsHidden(x)))
         {
-            if (_vm.IsDesign)
+            if (_vm.HasOwnColors(s))
             {
-                // Design Mode: the drawing's own fill and stroke (Swatches & Color)
+                // Design Mode (and a shape coloured in Knowledge Studio): the drawing's own fill and stroke
                 double fade = Math.Clamp(s.Brush!.Opacity, 0.05, 1) * Math.Clamp(s.Opacity ?? 1, 0, 1);
                 var path = new Shapes.Path { Data = StrokeGeometry.ForSegment(s), IsHitTestVisible = false, Opacity = fade, StrokeLineJoin = PenLineJoin.Round };
                 if (_vm.FillOf(s) is { } fc) path.Fill = new SolidColorBrush(fc);
@@ -1594,6 +1587,13 @@ public partial class AnnotateView : UserControl
         _livePath = null;
         _sweep = null;
         if (_vm?.Image == null) return;
+        // a brush dragged over strokes: they show in the accent (they will take it)
+        foreach (var t in _brushDropTargets)
+            Live.Children.Add(new Shapes.Path
+            {
+                Data = StrokeGeometry.ForSegment(t), Stroke = new SolidColorBrush(ThemeService.AccentColor), StrokeThickness = 2.5 / _zoom,
+                Fill = new SolidColorBrush(Color.FromArgb(40, ThemeService.AccentColor.R, ThemeService.AccentColor.G, ThemeService.AccentColor.B)), IsHitTestVisible = false,
+            });
         if (_fileDrag)
         {
             // files dragged over the artboard: a frame in the accent says they will be taken
@@ -2240,8 +2240,25 @@ public partial class AnnotateView : UserControl
             ? files.Where(f => PieceImporter.IsPicture(f) || f.EndsWith(".ai", StringComparison.OrdinalIgnoreCase)).ToList()
             : [];
 
+    // ---- a brush dragged from the list onto the strokes: they take it (the picked ones together, else the one under the mouse)
+    private List<Segment> _brushDropTargets = [];
+
+    private List<Segment> BrushDropTargets(DragEventArgs e)
+    {
+        if (_vm == null) return [];
+        return _vm.TargetsAt(e.GetPosition(Overlay), 4 / _zoom).Where(x => x.Brush != null && x.Shape == null && x.Stroke is { Count: > 0 }).ToList();
+    }
+
     private void OnFileDragOver(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(typeof(BrushItem)) is BrushItem)
+        {
+            var t = BrushDropTargets(e);
+            e.Effects = t.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+            if (!t.SequenceEqual(_brushDropTargets)) { _brushDropTargets = t; DrawLive(); }
+            return;
+        }
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         bool ok = DroppedFiles(e).Count > 0;
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
@@ -2256,6 +2273,16 @@ public partial class AnnotateView : UserControl
     private void OnFileDrop(object sender, DragEventArgs e)
     {
         _fileDrag = false;
+        if (e.Data.GetData(typeof(BrushItem)) is BrushItem brush)
+        {
+            var targets = BrushDropTargets(e);
+            _brushDropTargets = [];
+            DrawLive();
+            e.Handled = true;
+            if (targets.Count > 0) _vm?.GiveBrushTo(targets, brush.Tip);
+            Focus();
+            return;
+        }
         DrawLive();
         if (_vm == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         e.Handled = true;
@@ -2304,6 +2331,62 @@ public partial class AnnotateView : UserControl
         _vm.StrokeWidthText = StrokeWeightBox.Text;
         e.Handled = true;
         Focus();
+    }
+
+    // ---- the wheel over the Stroke weight and Opacity (no click), ↑ ↓ while typing; one Ctrl+Z for a run of steps
+    private System.Windows.Threading.DispatcherTimer? _weightIdle, _opacityIdle;
+
+    private void StepWeight(int dir)
+    {
+        if (_vm == null) return;
+        var list = AnnotateViewModel.StrokeWeights.Select(w => double.Parse(w.Replace(" pt", ""), CultureInfo.InvariantCulture)).ToList();
+        double now = _vm.StrokeWidth, next;
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) next = Math.Max(0, now + dir * 10);
+        else next = dir > 0 ? list.FirstOrDefault(v => v > now + 1e-6, list[^1]) : list.LastOrDefault(v => v < now - 1e-6, 0);
+        if (_weightIdle == null)
+        {
+            _vm.BeginColorDrag();
+            _weightIdle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            _weightIdle.Tick += (_, _) => { _weightIdle?.Stop(); _weightIdle = null; _vm?.EndColorDrag(); };
+        }
+        _weightIdle.Stop();
+        _weightIdle.Start();
+        _vm.StrokeWidth = next;
+        StrokeWeightBox.Text = _vm.StrokeWidthText;
+    }
+
+    private void OnStrokeWeightWheel(object sender, MouseWheelEventArgs e) { StepWeight(e.Delta > 0 ? 1 : -1); e.Handled = true; }
+
+    private void OnStrokeWeightArrows(object sender, KeyEventArgs e)
+    {
+        if (StrokeWeightBox.IsDropDownOpen || e.Key is not (Key.Up or Key.Down)) return;
+        StepWeight(e.Key == Key.Up ? 1 : -1);
+        e.Handled = true;
+    }
+
+    private void StepOpacity(int dir)
+    {
+        if (_vm == null || !_vm.OpacityEnabled) return;
+        double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
+        if (_opacityIdle == null)
+        {
+            _vm.BeginOpacity();
+            _opacityIdle = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            _opacityIdle.Tick += (_, _) => { _opacityIdle?.Stop(); _opacityIdle = null; _vm?.EndOpacity(); };
+        }
+        _opacityIdle.Stop();
+        _opacityIdle.Start();
+        _vm.SetOpacity(Math.Clamp(_vm.OpacityValue + dir * step, 0, 100));
+        OpacityBox.Text = _vm.OpacityText;
+    }
+
+    private void OnOpacityWheel(object sender, MouseWheelEventArgs e) { StepOpacity(e.Delta > 0 ? 1 : -1); e.Handled = true; }
+
+    private void OnOpacityArrows(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Up or Key.Down)) return;
+        StepOpacity(e.Key == Key.Up ? 1 : -1);
+        e.Handled = true;
     }
 
     private void OnStrokeWeightPicked(object sender, SelectionChangedEventArgs e)

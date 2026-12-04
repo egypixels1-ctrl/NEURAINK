@@ -97,12 +97,27 @@ public sealed partial class AnnotateViewModel
         LoadBrushes();
     }
 
-    /// <summary>Ctrl + right click: the brush picked to be grouped (or no longer).</summary>
+    private BrushTip? _lastMarked;
+
+    /// <summary>Ctrl + click: the brush picked to be grouped (or no longer).</summary>
     public void MarkBrush(BrushItem b)
     {
         if (b.IsGroup) return;
         if (!_markedBrushes.Remove(b.Tip)) _markedBrushes.Add(b.Tip);
         b.IsMarked = _markedBrushes.Contains(b.Tip);
+        _lastMarked = b.Tip;
+    }
+
+    /// <summary>Shift + click: every brush between the last one picked (or the one in use) and this one.</summary>
+    public void MarkBrushRun(BrushItem b)
+    {
+        if (b.IsGroup) return;
+        var rows = BrushList.Where(x => x.IsBrush).ToList();
+        var from = rows.FindIndex(x => x.Tip == (_lastMarked ?? Tip));
+        var to = rows.IndexOf(b);
+        if (from < 0) from = to;
+        for (int i = Math.Min(from, to); i <= Math.Max(from, to); i++) { _markedBrushes.Add(rows[i].Tip); rows[i].IsMarked = true; }
+        _lastMarked = b.Tip;
     }
 
     public bool HasMarkedBrushes => _markedBrushes.Count > 0;

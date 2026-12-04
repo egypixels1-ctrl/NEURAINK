@@ -172,6 +172,7 @@ public sealed partial class AnnotateViewModel
 
     private void NotifyColors()
     {
+        OnPropertyChanged(nameof(ColorsApply));
         foreach (var n in new[] { nameof(FillHex), nameof(StrokeHex), nameof(FillBrush), nameof(StrokeBrush), nameof(FillIsNone), nameof(StrokeIsNone),
                      nameof(StrokeActive), nameof(FillActive), nameof(ActiveHex), nameof(ActiveHexText), nameof(StrokeWidth), nameof(StrokeWidthText) })
             OnPropertyChanged(n);
@@ -190,16 +191,17 @@ public sealed partial class AnnotateViewModel
     private List<Segment> ColorTargets()
     {
         var list = new List<Segment>();
-        if (!IsDesign || Item == null) return list;
-        if (IsSelectMode) list.AddRange(Selection.Where(s => s.Brush != null && s.Stroke is { Count: > 0 }));
-        else if (SelectedStroke is { } s) list.Add(s);
+        if (Item == null) return list;
+        // Knowledge Studio: the shapes only (the brush strokes keep the colours of their letters)
+        if (IsSelectMode) list.AddRange(Selection.Where(s => s.Brush != null && s.Stroke is { Count: > 0 } && (IsDesign || s.Shape != null)));
+        else if (SelectedStroke is { } s && (IsDesign || s.Shape != null)) list.Add(s);
         return list;
     }
 
     /// <summary>The squares show the colours of what is picked (like Illustrator), without changing it.</summary>
     public void SyncColorsFromSelection()
     {
-        if (!IsDesign || _colorLive) return;
+        if (_colorLive) return;
         var t = ColorTargets();
         if (t.Count == 0) return;
         var s = t[0];
@@ -270,13 +272,18 @@ public sealed partial class AnnotateViewModel
     [RelayCommand] private void ActivateStroke() => StrokeActive = true;
 
     /// <summary>X: the other square comes in front.</summary>
-    [RelayCommand] public void SwapActive() { if (IsDesign) StrokeActive = !StrokeActive; }
+    [RelayCommand] public void SwapActive() => StrokeActive = !StrokeActive;
+
+    /// <summary>A drawing with colours of its own (Design Mode, or a shape coloured in Knowledge Studio).</summary>
+    public bool HasOwnColors(Segment s) => IsDesign || s.Shape != null && (s.Fill != null || s.StrokeColor != null);
+
+    /// <summary>Knowledge Studio: the colour squares are dim while only brush strokes are picked (they keep their letters' colours).</summary>
+    public bool ColorsApply => IsDesign || !HasSelection && SelectedStroke == null || ColorTargets().Count > 0;
 
     /// <summary>Shift+X: the fill takes the stroke's colour and the stroke the fill's.</summary>
     [RelayCommand]
     public void SwapColors()
     {
-        if (!IsDesign) return;
         var (f, st) = (_fillHex, _strokeHex);
         var targets = ColorTargets();
         if (targets.Count > 0) Checkpoint();
@@ -291,7 +298,6 @@ public sealed partial class AnnotateViewModel
     [RelayCommand]
     public void DefaultColors()
     {
-        if (!IsDesign) return;
         var targets = ColorTargets();
         if (targets.Count > 0) Checkpoint();
         _colorLive = true;
@@ -302,7 +308,7 @@ public sealed partial class AnnotateViewModel
     }
 
     /// <summary>/: None for the square in front.</summary>
-    [RelayCommand] public void NoneColor() { if (IsDesign) SetActiveColor(None); }
+    [RelayCommand] public void NoneColor() => SetActiveColor(None);
 
     [RelayCommand] private void PickSwatch(SwatchItem? w) { if (w != null) SetActiveColor(w.Hex); }
     [RelayCommand] private void PickFillSwatch(SwatchItem? w) { if (w != null) { StrokeActive = false; SetColor(w.Hex, stroke: false); } }

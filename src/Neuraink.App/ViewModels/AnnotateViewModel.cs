@@ -191,7 +191,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         ];
         Tools[0].IsActive = true;
         LoadBrushes();
-        if (design) { _tool = "brush"; LoadColors(); }
+        if (design) _tool = "brush";
+        LoadColors();
         LanguageService.Changed += () => { if (Item != null) { RebuildChips(); UpdateHint(); } };
     }
 
@@ -222,7 +223,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         get => (string.IsNullOrEmpty(Ann.Split) ? DataVersion.SplitFor(Ann.Text) : Ann.Split) == "test";
         set { Ann.Split = value ? "test" : "train"; OnPropertyChanged(); }
     }
-    public bool ShowOriginal => _main.Settings.ShowOriginal && Original != null;
+    public bool ShowOriginal => !IsDesign && _main.Settings.ShowOriginal && Original != null;
 
     /// <summary>Raised when the drawing must be repainted.</summary>
     public event Action? Redraw;
@@ -985,16 +986,6 @@ public sealed partial class AnnotateViewModel : ObservableObject
     {
         if (b == null) return;
         if (b.IsGroup) { ToggleBrushGroup(b); return; }
-        // Ctrl + click: the picked strokes take this brush as it is (no new brush)
-        if (CtrlDown && BrushTargets().Count > 0)
-        {
-            Checkpoint();
-            _main.Settings.BrushIndex = b.Index;
-            foreach (var x in BrushList) x.IsSelected = x == b;
-            OnPropertyChanged(nameof(BrushSize));
-            GiveBrush(b.Tip);
-            return;
-        }
         if (b.Index != _main.Settings.BrushIndex) BrushCheckpoint();
         _main.Settings.BrushIndex = b.Index;
         foreach (var x in BrushList) x.IsSelected = x == b;
@@ -1644,19 +1635,6 @@ public sealed partial class AnnotateViewModel : ObservableObject
         int n = LetterExporter.Export(item, ann, item.PathOf(item.Png), _main.Letters, _main.StyleLabelOf(item));
         _main.RefreshCounts();
         return (all, n);
-    }
-
-    [RelayCommand]
-    private void Reject()
-    {
-        if (Item == null) return;
-        Ann.State = "rejected";
-        Persist();
-        if (CurrentTab != null) CurrentTab.IsDirty = false;
-        _main.Letters.RemoveSource(Item.Id);
-        ShowToast(Loc.T("Ann.Rejected"));
-        _main.RefreshCounts();
-        OpenNext(Item.Id);
     }
 
     /// <summary>Asks the text and size of a new artboard, then opens it.</summary>

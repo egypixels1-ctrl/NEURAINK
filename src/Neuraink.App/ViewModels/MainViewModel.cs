@@ -678,11 +678,76 @@ public sealed partial class MainViewModel : ObservableObject
     public string? NewStyleFolder()
     {
         var name = Views.TextPromptWindow.Ask(Loc.T("Lib.NewStyle"), Loc.T("Lib.NewStyleHint"), "");
+        if (CleanStyleName(name) is not { } clean) return null;
+        if (StyleFolders.Any(f => string.Equals(f, clean, StringComparison.OrdinalIgnoreCase))) { Dialogs.Error(Loc.F("Styles.Taken", clean)); return null; }
+        var dir = Path.Combine(Database.LibraryRoot, clean);
+        Directory.CreateDirectory(Path.Combine(dir, LibraryFolders.DefaultFolder));
+        // a style shows in the list once it has its report (empty: its header)
+        if (!File.Exists(Path.Combine(dir, "report.csv"))) LibraryEditor.Write(dir, [[.. LibraryEditor.Header]]);
+        return clean;
+    }
+
+    private static string? CleanStyleName(string? name)
+    {
         if (string.IsNullOrWhiteSpace(name)) return null;
-        name = string.Join("_", name.Trim().Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries));
-        if (name.Length == 0) return null;
-        Directory.CreateDirectory(Path.Combine(Database.LibraryRoot, name));
-        return name;
+        var clean = string.Join("_", name.Trim().Split(Path.GetInvalidFileNameChars(), StringSplitOptions.RemoveEmptyEntries)).Trim();
+        return clean.Length == 0 ? null : clean;
+    }
+
+    /// <summary>The + of the styles list: a new style (Library\name\Gallery), shown at once.</summary>
+    public void AddStyle()
+    {
+        if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
+        if (NewStyleFolder() is not { } made) return;
+        QuietWatch(5);
+        Settings.Style = made;
+        SaveSettings();
+        ReloadAll();
+    }
+
+    /// <summary>Right click › Rename on a style: its folder takes the new name (everything in it stays).</summary>
+    public void RenameStyle(string folder)
+    {
+        var name = Views.TextPromptWindow.Ask(Loc.T("Styles.Rename"), "", StyleDisplay(folder));
+        if (CleanStyleName(name) is not { } clean || clean == folder) return;
+        if (StyleFolders.Any(f => f != folder && string.Equals(f, clean, StringComparison.OrdinalIgnoreCase))) { Dialogs.Error(Loc.F("Styles.Taken", clean)); return; }
+        try
+        {
+            QuietWatch(10);
+            var from = Path.Combine(Database.LibraryRoot, folder);
+            var to = Path.Combine(Database.LibraryRoot, clean);
+            if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase))
+            {
+                // only the letter case changes: through a passing name
+                var temp = to + "_" + Guid.NewGuid().ToString("N")[..6];
+                Directory.Move(from, temp);
+                Directory.Move(temp, to);
+            }
+            else Directory.Move(from, to);
+            foreach (var a in Artboards.All().Where(a => a.Style == folder).ToList()) { a.Style = clean; Artboards.Save(a); }
+            if (Settings.Style == folder) { Settings.Style = clean; SaveSettings(); }
+        }
+        catch (Exception ex) { Dialogs.Error(ex.Message); return; }
+        ReloadAll();
+    }
+
+    /// <summary>Right click › Delete on a style: asked (with its count), then its folder to the Recycle Bin. The last one stays.</summary>
+    public void DeleteStyle(string folder)
+    {
+        var all = StyleFolders;
+        if (all.Count <= 1) { Dialogs.Error(Loc.T("Styles.LastOne")); return; }
+        var dir = Path.Combine(Database.LibraryRoot, folder);
+        int n = 0;
+        try { n = new Library(dir).Items.Count; } catch { }
+        if (!Dialogs.Confirm(Loc.F("Styles.DeleteAsk", StyleDisplay(folder), n))) return;
+        try
+        {
+            QuietWatch(10);
+            RecycleBin.Send([dir]);
+        }
+        catch (Exception ex) { Dialogs.Error(ex.Message); return; }
+        if (Settings.Style == folder || CurrentStyle == folder) { Settings.Style = all.First(f => f != folder); SaveSettings(); }
+        ReloadAll();
     }
 
     /// <summary>
@@ -742,7 +807,12 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>The window is closing: unsaved tabs are asked about. False = stay open.</summary>
-    public bool ConfirmClose() => Annotate.ConfirmClose() && Design.ConfirmClose();
+    public bool ConfirmClose()
+    {
+        if (!(Annotate.ConfirmClose() && Design.ConfirmClose())) return false;
+        Annotate.FlushDeleted();   // a design deleted a moment ago goes to the Recycle Bin now
+        return true;
+    }
 
     /// <summary>
     /// Settings / Dashboard: pick the NEURAINK Database folder. A folder that is not a complete database is completed

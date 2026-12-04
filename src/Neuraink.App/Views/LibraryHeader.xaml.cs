@@ -22,4 +22,18 @@ public partial class LibraryHeader : UserControl
     /// <summary>What the search box asks for (by name or phrase, by letter …).</summary>
     public string SearchHint { get => (string)GetValue(SearchHintProperty); set => SetValue(SearchHintProperty, value); }
     public static readonly DependencyProperty SearchHintProperty = DependencyProperty.Register(nameof(SearchHint), typeof(string), typeof(LibraryHeader), new PropertyMetadata(""));
+
+    private static ViewModels.MainViewModel? Main => ViewModels.MainViewModel.Current;
+
+    private void OnAddStyle(object sender, RoutedEventArgs e) => Main?.AddStyle();
+
+    private void OnRenameStyle(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ViewModels.StyleOption o) { StyleBox.IsDropDownOpen = false; Main?.RenameStyle(o.Folder); }
+    }
+
+    private void OnDeleteStyle(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is ViewModels.StyleOption o) { StyleBox.IsDropDownOpen = false; Main?.DeleteStyle(o.Folder); }
+    }
 }

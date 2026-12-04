@@ -104,7 +104,7 @@
                         <MenuItem Header="{DynamicResource Menu.ChangeStyle}" Command="{Binding FileChangeStyleCommand}" />
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Close}" InputGestureText="Ctrl+W" Command="{Binding FileCloseCommand}" />
-                        <MenuItem Header="{DynamicResource Menu.Exit}" Click="OnClose" />
+                        <MenuItem Header="{DynamicResource Menu.Exit}" InputGestureText="Ctrl+Q" Click="OnClose" />
                                             </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
@@ -117,10 +117,11 @@
                                     Focusable="False" Cursor="Hand">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
-                                        <Grid x:Name="Box" Background="Transparent">
-                                            <TextBlock x:Name="Label" Text="{Binding Title}" FontSize="13" Margin="11,0" VerticalAlignment="Center" Opacity="0.75"
+                                        <!-- the page open: a line along the foot of the bar, a little below its word -->
+                                        <Grid x:Name="Box" Background="Transparent" Height="35">
+                                            <TextBlock x:Name="Label" Text="{Binding Title}" FontSize="13" Margin="11,0,11,3" VerticalAlignment="Center" Opacity="0.75"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
-                                            <Border x:Name="Line" Height="2" VerticalAlignment="Bottom" Margin="9,0" Background="{DynamicResource BrandBrush}" Visibility="Collapsed" />
+                                            <Border x:Name="Line" Height="2" VerticalAlignment="Bottom" Margin="9,0,9,0" CornerRadius="1" Background="{DynamicResource BrandBrush}" Visibility="Collapsed" />
                                         </Grid>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
@@ -156,7 +157,7 @@
                 <Style TargetType="ContentControl">
                     <Setter Property="Margin" Value="40,18,32,20" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsStudio}" Value="True"><Setter Property="Margin" Value="24,16,28,20" /></DataTrigger>
+                        <DataTrigger Binding="{Binding IsStudio}" Value="True"><Setter Property="Margin" Value="0" /></DataTrigger>
                     </Style.Triggers>
                 </Style>
             </ContentControl.Style>

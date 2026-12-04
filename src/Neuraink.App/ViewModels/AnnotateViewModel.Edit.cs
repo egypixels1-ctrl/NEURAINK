@@ -209,6 +209,7 @@ public sealed partial class AnnotateViewModel
     public void UpdateOpacityField()
     {
         SyncColorsFromSelection();
+        OnPropertyChanged(nameof(ColorsApply));
         if (_opacityLive) return;
         var (segs, pics, piece) = OpacityTargets();
         var values = segs.Select(s => s.Opacity ?? 1).Concat(pics.Select(PictureOpacityOf)).ToList();

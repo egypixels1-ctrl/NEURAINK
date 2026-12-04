@@ -22,10 +22,8 @@
                                          IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=all}" />
                             <RadioButton Content="{DynamicResource Lib.Todo}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
                                          IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=todo}" />
-                            <RadioButton Content="{DynamicResource Lib.Done}" GroupName="libf" Margin="0,0,14,0" MinWidth="0"
+                            <RadioButton Content="{DynamicResource Lib.Done}" GroupName="libf" MinWidth="0"
                                          IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=done}" />
-                            <RadioButton Content="{DynamicResource Lib.Rejected}" GroupName="libf" MinWidth="0"
-                                         IsChecked="{Binding Filter, Converter={StaticResource Equals}, ConverterParameter=rejected}" />
                         </StackPanel>
                     </Border>
                     <CheckBox Content="{DynamicResource Lib.Single}" IsChecked="{Binding SingleWord}" Margin="0,0,12,6" VerticalAlignment="Center" />

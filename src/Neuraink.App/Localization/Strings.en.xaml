@@ -497,4 +497,13 @@
     <sys:String x:Key="Layers.LastOne">The last layer cannot be deleted</sys:String>
     <sys:String x:Key="Panels.Character">Character</sys:String>
     <sys:String x:Key="Panels.CharacterSoon">Character — coming soon</sys:String>
+    <sys:String x:Key="Ann.Delete">Delete</sys:String>
+    <sys:String x:Key="Ann.DeleteTip">Delete this design from the library (to the Recycle Bin) and open the next — Shift+Delete</sys:String>
+    <sys:String x:Key="Ann.Deleted">Deleted «{0}»</sys:String>
+    <sys:String x:Key="Styles.Taken">There is already a style named «{0}».</sys:String>
+    <sys:String x:Key="Styles.Rename">Rename the style</sys:String>
+    <sys:String x:Key="Styles.RenameItem">Rename…</sys:String>
+    <sys:String x:Key="Styles.LastOne">The last style cannot be deleted.</sys:String>
+    <sys:String x:Key="Styles.DeleteAsk">Delete the style «{0}» with its {1} designs?&#x0a;Its folder goes to the Recycle Bin (restored from there, it comes back).</sys:String>
+    <sys:String x:Key="Styles.Add">New style (a folder of the library)</sys:String>
 </ResourceDictionary>

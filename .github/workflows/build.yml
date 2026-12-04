@@ -88,6 +88,7 @@ jobs:
           Run 'Arabic'  'Light' 'view-menu'      '15b-view-menu-ar-light'
           Run 'English' 'Dark'  'brush-groups'   '16-brush-groups'
           Run 'English' 'Dark'  'layer-groups'   '17-layer-groups'
+          Run 'English' 'Dark'  'delete-design'  '18-delete-design'
           Run 'Arabic'  'Dark'  'new-document'   '14b-new-document-ar'
           Run 'English' 'Dark'  'compact'        '03g-compact'
           Run 'Arabic'  'Dark'  'compact'        '03h-compact-ar'
