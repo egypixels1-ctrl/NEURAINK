@@ -73,6 +73,16 @@ public sealed partial class AnnotateViewModel
         Refresh();
     }
 
+    /// <summary>A brush of the list dropped on strokes: each takes its own copy (size, angle, roundness, opacity, taper); one Ctrl+Z.</summary>
+    public void GiveBrushTo(IReadOnlyList<Segment> targets, BrushTip tip)
+    {
+        if (targets.Count == 0) return;
+        Checkpoint();
+        foreach (var s in targets) s.Brush = tip.Copy();
+        if (CurrentTab != null) CurrentTab.IsDirty = true;
+        Refresh();
+    }
+
     /// <summary>Right click on a brush › Delete (asked first: it cannot be undone). Its strokes keep their brush.</summary>
     [RelayCommand]
     private void DeleteBrush(BrushItem? b)
