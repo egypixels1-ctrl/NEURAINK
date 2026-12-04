@@ -595,6 +595,9 @@ public partial class App : Application
                     d.TextFont = "Arial";
                     d.TextSize = 54;
                     d.SetColor("#000000", false);
+                    // the view takes the Design studio first (its events), then the click of the Type tool
+                    Dispatcher.BeginInvoke(() =>
+                    {
                     d.BeginTextAt(new Point(1250, 200), null, 1);
                     Dispatcher.BeginInvoke(() =>
                     {
@@ -627,6 +630,7 @@ public partial class App : Application
                         Check(!t.Content.EndsWith('!'), "type-editor: Ctrl+Z did not take '!' back");
                         ed.SetCaret(6, 0);
                         view!.OpenFontList();
+                    }, DispatcherPriority.ApplicationIdle);
                     }, DispatcherPriority.ApplicationIdle);
                 }, DispatcherPriority.ContextIdle);
                 break;

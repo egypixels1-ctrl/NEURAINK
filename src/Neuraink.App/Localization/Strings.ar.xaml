@@ -548,11 +548,11 @@
     <sys:String x:Key="Type.SmallCaps">Small Caps</sys:String>
     <sys:String x:Key="Type.Super">Superscript (مرتفع)</sys:String>
     <sys:String x:Key="Type.Sub">Subscript (منخفض)</sys:String>
-    <sys:String x:Key="Type.Harakat">الحركات (التشكيل)</sys:String>
+    <sys:String x:Key="Type.Harakat">الحركات — التشكيل</sys:String>
     <sys:String x:Key="Type.MarkXTip">تحريك الحركات أفقيًا بعيدًا عن حروفها (pt)</sys:String>
     <sys:String x:Key="Type.MarkYTip">تحريك الحركات لأعلى / لأسفل بعيدًا عن حروفها (pt)</sys:String>
     <sys:String x:Key="Type.MarkFillTip">الحركات بلونها الخاص: لون التعبئة الأمامي (ضغطة ثانية: ترجع للون الحروف)</sys:String>
-    <sys:String x:Key="Type.Ligatures">Ligatures (الحروف اللاتينية fi و fl …)</sys:String>
+    <sys:String x:Key="Type.Ligatures">ربط الحروف اللاتينية — Ligatures</sys:String>
     <sys:String x:Key="Type.FontSearch">ابحث عن خط</sys:String>
     <sys:String x:Key="Type.FontsAll">الكل</sys:String>
     <sys:String x:Key="Type.FontsFav">★ المفضلة</sys:String>
