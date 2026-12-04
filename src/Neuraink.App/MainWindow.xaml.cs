@@ -59,7 +59,7 @@ public partial class MainWindow : Window
                 if (key == Key.S && shift) { vm.FileSaveAsCommand.Execute(null); e.Handled = true; return; }
                 if (key == Key.P && shift) { vm.FilePlaceCommand.Execute(null); e.Handled = true; return; }
                 // Ctrl+E: Export — Windows' save window, the format picked in it (PNG, SVG, PDF)
-                if (key == Key.E && !shift && Keyboard.FocusedElement is not System.Windows.Controls.TextBox) { vm.FileExportCommand.Execute(null); e.Handled = true; return; }
+                if (key == Key.E && !shift && Keyboard.FocusedElement is not System.Windows.Controls.TextBox && Keyboard.FocusedElement is not Views.TextEditorSurface) { vm.FileExportCommand.Execute(null); e.Handled = true; return; }
             }
             if ((alt && key == System.Windows.Input.Key.Left || key == System.Windows.Input.Key.BrowserBack) && (vm.CurrentPage == vm.LibraryPage && vm.LibraryPage.Up() || vm.GoBack())) e.Handled = true;
             else if ((alt && key == System.Windows.Input.Key.Right || key == System.Windows.Input.Key.BrowserForward) && vm.GoForward()) e.Handled = true;

@@ -240,7 +240,8 @@ public sealed class LayerInfo
 /// <summary>
 /// A text written with the Type tools: point type (from a click), area type (in a box dragged, or in a closed shape), or
 /// vertical type. Laid out from <see cref="X"/>, <see cref="Y"/> (point: the start of the line — its right end for right-to-left;
-/// area: the box's corner), then moved, scaled and turned by <see cref="Matrix"/>.
+/// area: the box's corner), then moved, scaled and turned by <see cref="Matrix"/>. Its characters are styled in runs
+/// (<see cref="Spans"/>): a word, a letter or a single haraka can have a font, size, colour … of its own.
 /// </summary>
 public sealed class TextData
 {
@@ -255,10 +256,21 @@ public sealed class TextData
     [JsonPropertyName("h")] public double H { get; set; }
     /// <summary>m11, m12, m21, m22, dx, dy (null: none).</summary>
     [JsonPropertyName("matrix")] public double[]? Matrix { get; set; }
+    /// <summary>The paragraph's settings (alignment), and the characters' style where no run says otherwise.</summary>
+    [JsonPropertyName("style")] public TextStyle Style { get; set; } = new();
+    /// <summary>The characters' styles, run by run (null: all of them in <see cref="Style"/>).</summary>
+    [JsonPropertyName("spans")] public List<TextSpan>? Spans { get; set; }
+}
+
+/// <summary>A run of characters with one style.</summary>
+public sealed class TextSpan
+{
+    [JsonPropertyName("start")] public int Start { get; set; }
+    [JsonPropertyName("length")] public int Length { get; set; }
     [JsonPropertyName("style")] public TextStyle Style { get; set; } = new();
 }
 
-/// <summary>The Character / Paragraph settings of a text (Illustrator's).</summary>
+/// <summary>The Character / Paragraph settings (Illustrator's), of a run of characters or of a text.</summary>
 public sealed class TextStyle
 {
     [JsonPropertyName("font")] public string Font { get; set; } = "Arial";
@@ -268,19 +280,147 @@ public sealed class TextStyle
     [JsonPropertyName("size")] public double Size { get; set; } = 24;
     /// <summary>The distance between lines in points (0: Auto, 120 % of the size).</summary>
     [JsonPropertyName("leading")] public double Leading { get; set; }
+    /// <summary>Tracking: space added after each character, in thousandths of an em.</summary>
+    [JsonPropertyName("tracking")] public double Tracking { get; set; }
+    /// <summary>Kerning: auto (the font's pairs) · optical · metrics · none.</summary>
+    [JsonPropertyName("kerning")] public string Kerning { get; set; } = "auto";
+    /// <summary>Manual kerning after this character, in thousandths of an em (Alt+← / Alt+→ between two letters).</summary>
+    [JsonPropertyName("kern")] public double Kern { get; set; }
     [JsonPropertyName("hscale")] public double HScale { get; set; } = 100;
     [JsonPropertyName("vscale")] public double VScale { get; set; } = 100;
     /// <summary>Baseline shift in points (up).</summary>
     [JsonPropertyName("baseline")] public double Baseline { get; set; }
+    /// <summary>Character rotation in degrees (each character turns on its own).</summary>
+    [JsonPropertyName("rotation")] public double Rotation { get; set; }
     [JsonPropertyName("underline")] public bool Underline { get; set; }
     [JsonPropertyName("strike")] public bool Strike { get; set; }
     [JsonPropertyName("caps")] public bool AllCaps { get; set; }
+    [JsonPropertyName("smallcaps")] public bool SmallCaps { get; set; }
+    [JsonPropertyName("super")] public bool Superscript { get; set; }
+    [JsonPropertyName("sub")] public bool Subscript { get; set; }
+    [JsonPropertyName("ligatures")] public bool Ligatures { get; set; } = true;
     /// <summary>ar · en · fa · ur · he</summary>
     [JsonPropertyName("lang")] public string Lang { get; set; } = "ar";
     /// <summary>arabic (0123) · hindi (٠١٢٣) · persian (۰۱۲۳)</summary>
     [JsonPropertyName("digits")] public string Digits { get; set; } = "arabic";
-    /// <summary>left · center · right · justify</summary>
+    /// <summary>The characters' fill (#RRGGBB, "none"); null: the text's fill.</summary>
+    [JsonPropertyName("fill")] public string? Fill { get; set; }
+    /// <summary>The harakat (fatha, damma, kasra, shadda …): their own fill (null: the letters'), and where they sit
+    /// apart from their letter (points: right / up).</summary>
+    [JsonPropertyName("mark_fill")] public string? MarkFill { get; set; }
+    [JsonPropertyName("mark_x")] public double MarkX { get; set; }
+    [JsonPropertyName("mark_y")] public double MarkY { get; set; }
+    /// <summary>The paragraph: left · center · right · justify.</summary>
     [JsonPropertyName("align")] public string Align { get; set; } = "right";
 
     public TextStyle Copy() => (TextStyle)MemberwiseClone();
+
+    /// <summary>The same character settings (the paragraph's alignment aside).</summary>
+    public bool SameChars(TextStyle o) =>
+        Font == o.Font && Weight == o.Weight && Italic == o.Italic && Size == o.Size && Leading == o.Leading && Tracking == o.Tracking &&
+        Kerning == o.Kerning && Kern == o.Kern && HScale == o.HScale && VScale == o.VScale && Baseline == o.Baseline && Rotation == o.Rotation &&
+        Underline == o.Underline && Strike == o.Strike && AllCaps == o.AllCaps && SmallCaps == o.SmallCaps && Superscript == o.Superscript &&
+        Subscript == o.Subscript && Ligatures == o.Ligatures && Lang == o.Lang && Digits == o.Digits && Fill == o.Fill && MarkFill == o.MarkFill &&
+        MarkX == o.MarkX && MarkY == o.MarkY;
+}
+
+/// <summary>
+/// Editing on style runs: what each character looks like, typing (the new text takes the style of the character before it,
+/// or the style chosen for the caret), deleting, and styling a range (runs split and merged again).
+/// </summary>
+public static class TextRuns
+{
+    /// <summary>The runs of a text, whole and in order (one run of <see cref="TextData.Style"/> when it has none).</summary>
+    public static List<TextSpan> Of(TextData t)
+    {
+        var len = t.Content.Length;
+        var list = new List<TextSpan>();
+        int at = 0;
+        foreach (var s in (t.Spans ?? []).OrderBy(s => s.Start))
+        {
+            int start = Math.Max(at, s.Start), end = Math.Min(len, s.Start + s.Length);
+            if (start > at) list.Add(new TextSpan { Start = at, Length = start - at, Style = t.Style.Copy() });
+            if (end > start) { list.Add(new TextSpan { Start = start, Length = end - start, Style = s.Style }); at = end; }
+        }
+        if (at < len || list.Count == 0) list.Add(new TextSpan { Start = at, Length = len - at, Style = list.Count > 0 ? list[^1].Style.Copy() : t.Style.Copy() });
+        return list;
+    }
+
+    /// <summary>The style of character <paramref name="i"/> (at the end: of the last one).</summary>
+    public static TextStyle StyleAt(TextData t, int i)
+    {
+        var runs = Of(t);
+        foreach (var r in runs) if (i >= r.Start && i < r.Start + r.Length) return r.Style;
+        return runs.Count > 0 ? runs[^1].Style : t.Style;
+    }
+
+    /// <summary>The style typed text takes at a caret: the character before it (Illustrator's rule), else the first.</summary>
+    public static TextStyle InsertionStyle(TextData t, int start, int end)
+    {
+        if (end > start) return StyleAt(t, start).Copy();
+        return StyleAt(t, Math.Max(0, start - 1)).Copy();
+    }
+
+    /// <summary>Equal neighbours merged, empty runs dropped; the runs written back (none when one style covers it all).</summary>
+    public static void Normalize(TextData t, List<TextSpan> runs)
+    {
+        var outList = new List<TextSpan>();
+        foreach (var r in runs.Where(r => r.Length > 0).OrderBy(r => r.Start))
+        {
+            if (outList.Count > 0 && outList[^1].Style.SameChars(r.Style) && outList[^1].Start + outList[^1].Length == r.Start) outList[^1].Length += r.Length;
+            else outList.Add(new TextSpan { Start = r.Start, Length = r.Length, Style = r.Style.Copy() });
+        }
+        if (outList.Count == 0) { t.Spans = null; return; }
+        // the text's own style follows its first run (what a new text and an empty one show)
+        var align = t.Style.Align;
+        if (outList.Count == 1) { t.Style = outList[0].Style.Copy(); t.Style.Align = align; t.Spans = null; return; }
+        t.Spans = outList;
+    }
+
+    /// <summary><paramref name="text"/> typed over <paramref name="start"/>..<paramref name="end"/>, in <paramref name="style"/>.</summary>
+    public static void Replace(TextData t, int start, int end, string text, TextStyle style)
+    {
+        start = Math.Clamp(start, 0, t.Content.Length);
+        end = Math.Clamp(end, start, t.Content.Length);
+        var runs = Of(t);
+        var outList = new List<TextSpan>();
+        foreach (var r in runs)
+        {
+            int rs = r.Start, re = r.Start + r.Length;
+            // the part before the range, then (shifted) the part after it
+            if (rs < start) outList.Add(new TextSpan { Start = rs, Length = Math.Min(re, start) - rs, Style = r.Style });
+            if (re > end) { int s0 = Math.Max(rs, end); outList.Add(new TextSpan { Start = s0 - (end - start) + text.Length, Length = re - s0, Style = r.Style }); }
+        }
+        if (text.Length > 0) outList.Add(new TextSpan { Start = start, Length = text.Length, Style = style.Copy() });
+        t.Content = t.Content[..start] + text + t.Content[end..];
+        if (t.Content.Length == 0) { var align = t.Style.Align; t.Style = style.Copy(); t.Style.Align = align; t.Spans = null; return; }
+        Normalize(t, outList);
+    }
+
+    /// <summary>A setting changed on <paramref name="start"/>..<paramref name="end"/> (the runs split at its ends).</summary>
+    public static void Apply(TextData t, int start, int end, Action<TextStyle> change)
+    {
+        start = Math.Clamp(start, 0, t.Content.Length);
+        end = Math.Clamp(end, start, t.Content.Length);
+        var outList = new List<TextSpan>();
+        foreach (var r in Of(t))
+        {
+            int rs = r.Start, re = r.Start + r.Length;
+            int a = Math.Max(rs, start), b = Math.Min(re, end);
+            if (b <= a) { outList.Add(new TextSpan { Start = rs, Length = r.Length, Style = r.Style.Copy() }); continue; }
+            if (a > rs) outList.Add(new TextSpan { Start = rs, Length = a - rs, Style = r.Style.Copy() });
+            var st = r.Style.Copy(); change(st);
+            outList.Add(new TextSpan { Start = a, Length = b - a, Style = st });
+            if (re > b) outList.Add(new TextSpan { Start = b, Length = re - b, Style = r.Style.Copy() });
+        }
+        Normalize(t, outList);
+    }
+
+    /// <summary>A setting changed on the whole text (its runs and its own style).</summary>
+    public static void ApplyAll(TextData t, Action<TextStyle> change)
+    {
+        if (t.Content.Length > 0) Apply(t, 0, t.Content.Length, change);
+        // runs of several styles (or no text): the text's own style too (what an emptied text shows)
+        if (t.Spans != null || t.Content.Length == 0) change(t.Style);
+    }
 }

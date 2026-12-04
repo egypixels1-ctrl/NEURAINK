@@ -542,4 +542,22 @@
     <sys:String x:Key="Type.Language">Language</sys:String>
     <sys:String x:Key="Type.Digits">Digits</sys:String>
     <sys:String x:Key="Layers.Text">Text</sys:String>
+    <sys:String x:Key="Type.TrackingTip">Tracking — the space between the letters (thousandths of an em). Alt+← / → while writing</sys:String>
+    <sys:String x:Key="Type.KerningTip">Kerning — Auto / Metrics: the font's own pairs; Optical; 0: none. Alt+← / → between two letters</sys:String>
+    <sys:String x:Key="Type.RotationTip">Character rotation (degrees)</sys:String>
+    <sys:String x:Key="Type.SmallCaps">Small Caps</sys:String>
+    <sys:String x:Key="Type.Super">Superscript</sys:String>
+    <sys:String x:Key="Type.Sub">Subscript</sys:String>
+    <sys:String x:Key="Type.Harakat">Harakat (diacritics)</sys:String>
+    <sys:String x:Key="Type.MarkXTip">Move the harakat sideways, apart from their letters (pt)</sys:String>
+    <sys:String x:Key="Type.MarkYTip">Move the harakat up / down, apart from their letters (pt)</sys:String>
+    <sys:String x:Key="Type.MarkFillTip">The harakat in their own colour: the fill colour in front (click again: back to the letters' colour)</sys:String>
+    <sys:String x:Key="Type.Ligatures">Ligatures (Latin fi, fl …)</sys:String>
+    <sys:String x:Key="Type.FontSearch">Search fonts</sys:String>
+    <sys:String x:Key="Type.FontsAll">All</sys:String>
+    <sys:String x:Key="Type.FontsFav">★ Favorites</sys:String>
+    <sys:String x:Key="Type.FontsRecent">Recent</sys:String>
+    <sys:String x:Key="Type.FontsArabic">Arabic</sys:String>
+    <sys:String x:Key="Type.FontsCount">Fonts: {0}</sys:String>
+    <sys:String x:Key="Type.FontStar">Favorite</sys:String>
 </ResourceDictionary>

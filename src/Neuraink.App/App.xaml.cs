@@ -583,6 +583,53 @@ public partial class App : Application
                     Dispatcher.BeginInvoke(() => { if (FindView(window) is { } view) view.OpenCharacterPanel(); }, DispatcherPriority.ApplicationIdle);
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "type-editor":
+                // NEURAINK's own editor: typed letters go straight into the text; a word picked and made bigger and red; the
+                // harakat moved and coloured apart; kerning at the caret; Ctrl+Z; the font list open with its search
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Editor", 1400, 900, "white");
+                    d.UseType("rtl");
+                    d.TextFont = "Arial";
+                    d.TextSize = 54;
+                    d.SetColor("#000000", false);
+                    d.BeginTextAt(new Point(1250, 200), null, 1);
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        var view = FindView(window);
+                        var ed = view?.Editor;
+                        Check(ed != null, "type-editor: no editor over the new text");
+                        if (ed == null || d.EditingText?.TextObj is not { } t) return;
+                        ed.Insert("بِسْمِ اللَّهِ NEURAINK 2026");
+                        Check(t.Content == "بِسْمِ اللَّهِ NEURAINK 2026", $"type-editor: typed '{t.Content}'");
+                        // the first word picked: bigger, red, its harakat higher and blue
+                        ed.SetCaret(0, 6);
+                        d.TextSize = 90;
+                        d.SetColor("#C00000", false);
+                        d.TextMarkYText = "6";
+                        Check(TextRuns.StyleAt(t, 2).Size == 90 && TextRuns.StyleAt(t, 10).Size == 54, "type-editor: the size did not go to the picked word only");
+                        Check(TextRuns.StyleAt(t, 2).Fill == "#C00000" && TextRuns.StyleAt(t, 10).Fill != "#C00000", "type-editor: the fill did not go to the picked word only");
+                        Check(t.Spans is { Count: >= 2 }, "type-editor: the text has no runs");
+                        Check(TextLayout.PiecesOf(t).Any(p => p.Fill == "#C00000"), "type-editor: no red piece drawn");
+                        // the Latin word: tracking 200
+                        int n = t.Content.IndexOf("NEURAINK", StringComparison.Ordinal);
+                        ed.SetCaret(n + 8, n);
+                        double before = TextLayout.Bounds(t).Width;
+                        d.TextTrackingText = "200";
+                        Check(TextLayout.Bounds(t).Width > before + 20, "type-editor: tracking did not widen the text");
+                        // Ctrl+Z (the editor's own) takes the last typing back
+                        ed.SetCaret(t.Content.Length);
+                        ed.Insert("!");
+                        Check(t.Content.EndsWith('!'), "type-editor: '!' not typed");
+                        ed.Undo();
+                        Check(!t.Content.EndsWith('!'), "type-editor: Ctrl+Z did not take '!' back");
+                        ed.SetCaret(6, 0);
+                        view!.OpenFontList();
+                    }, DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "letters-search":
                 // the same header on the Letter library: a letter typed in the search box
                 vm.Go(vm.LettersPage);

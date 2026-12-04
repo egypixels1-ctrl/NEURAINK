@@ -610,4 +610,32 @@ public class LibraryAiTests
         }
         finally { try { Directory.Delete(style, true); } catch { } }
     }
+
+    [Fact]
+    public void TextRunsSplitMergeAndFollowTyping()
+    {
+        var t = new TextData { Content = "محمد سمير", Style = new TextStyle { Size = 24 } };
+        // a word made bigger: three runs, then the same size again: one
+        TextRuns.Apply(t, 5, 9, s => s.Size = 48);
+        Assert.Equal(2, t.Spans!.Count);
+        Assert.Equal(48, TextRuns.StyleAt(t, 6).Size);
+        Assert.Equal(24, TextRuns.StyleAt(t, 2).Size);
+        // typing at the end takes the style of the character before the caret
+        TextRuns.Replace(t, 9, 9, "!", TextRuns.InsertionStyle(t, 9, 9));
+        Assert.Equal("محمد سمير!", t.Content);
+        Assert.Equal(48, TextRuns.StyleAt(t, 9).Size);
+        // deleting across the two runs keeps both sides' styles
+        TextRuns.Replace(t, 3, 6, "", TextRuns.InsertionStyle(t, 3, 6));
+        Assert.Equal("محممير!", t.Content);
+        Assert.Equal(24, TextRuns.StyleAt(t, 1).Size);
+        Assert.Equal(48, TextRuns.StyleAt(t, 4).Size);
+        TextRuns.ApplyAll(t, s => s.Size = 30);
+        Assert.Null(t.Spans);
+        Assert.Equal(30, t.Style.Size);
+        // a haraka of its own colour
+        var h = new TextData { Content = "مُحمد" };
+        TextRuns.Apply(h, 1, 2, s => s.MarkFill = "#C00000");
+        Assert.Equal("#C00000", TextRuns.StyleAt(h, 1).MarkFill);
+        Assert.Null(TextRuns.StyleAt(h, 0).MarkFill);
+    }
 }

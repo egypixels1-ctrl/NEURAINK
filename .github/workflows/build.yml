@@ -91,6 +91,7 @@ jobs:
           Run 'English' 'Dark'  'delete-design'  '18-delete-design'
           Run 'English' 'Dark'  'type-tools'     '19-type-tools'
           Run 'Arabic'  'Dark'  'type-tools'     '19b-type-tools-ar'
+          Run 'Arabic'  'Dark'  'type-editor'    '19c-type-editor'
           Run 'Arabic'  'Dark'  'new-document'   '14b-new-document-ar'
           Run 'English' 'Dark'  'compact'        '03g-compact'
           Run 'Arabic'  'Dark'  'compact'        '03h-compact-ar'

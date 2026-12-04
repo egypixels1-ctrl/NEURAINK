@@ -238,6 +238,8 @@ public sealed partial class AnnotateViewModel
         hex = Norm(hex) ?? None;
         if (stroke ? hex == _strokeHex : hex == _fillHex) return;
         if (stroke) _strokeHex = hex; else _fillHex = hex;
+        // writing: the fill goes to the letters selected (or the next ones typed), like Illustrator
+        if (!stroke && FillOfSelectedLetters(hex)) { NotifyColors(); SaveColors(); return; }
         var targets = ColorTargets();
         if (targets.Count > 0)
         {

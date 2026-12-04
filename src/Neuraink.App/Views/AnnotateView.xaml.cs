@@ -75,7 +75,7 @@ public partial class AnnotateView : UserControl
         {
             _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
             _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
-            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor;
+            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.TextWillChange -= RememberEditor;
             CommitEditor();
         }
         _vm = vm;
@@ -99,6 +99,8 @@ public partial class AnnotateView : UserControl
             _vm.LocateRow += OnLocateRow;
             _vm.TextEditRequested += OnTextEditRequested;
             _vm.TextStyleChanged += StyleEditor;
+            _vm.TextRestyled += StyleEditor;
+            _vm.TextWillChange += RememberEditor;
             UpdateShapeIcon();
             UpdateTypeIcon();
             UpdateReference();
@@ -418,6 +420,7 @@ public partial class AnnotateView : UserControl
         FinishNudge();
         if (_vm == null || _space) return;
         var p = e.GetPosition(Overlay);
+        if (_editor != null && !_vm.IsTypeMode) CommitEditor();
         if (_vm.IsTypeMode) { TypeDown(p, e); return; }
         if (_vm.IsShapeMode)
         {
@@ -1227,7 +1230,7 @@ public partial class AnnotateView : UserControl
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (_vm == null || !IsVisible || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox) return;
+        if (_vm == null || !IsVisible || Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox || Keyboard.FocusedElement is TextEditorSurface) return;
         if (Keyboard.FocusedElement is DependencyObject fe && Window.GetWindow(fe) is { } fw && fw != _keysFrom) return;   // a dialog
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
@@ -1456,11 +1459,26 @@ public partial class AnnotateView : UserControl
             if (s.TextObj is { } txt)
             {
                 // a text (the one being written is shown by its editor)
-                if (IsBeingWritten(s)) continue;
-                var tp = new Shapes.Path { Data = TextLayout.Outline(txt), IsHitTestVisible = false, Opacity = Math.Clamp(s.Opacity ?? 1, 0, 1), StrokeLineJoin = PenLineJoin.Round };
-                if (_vm.FillOf(s) is { } tf) tp.Fill = new SolidColorBrush(tf);
-                if (_vm.StrokeOf(s) is { } ts) { tp.Stroke = new SolidColorBrush(ts); tp.StrokeThickness = _vm.StrokePxOf(s); }
-                Overlay.Children.Add(tp);
+                // each run in its own fill (a letter, a word or a haraka coloured apart); the text's stroke round all of it
+                foreach (var (pg, pf) in TextLayout.PiecesOf(txt))
+                {
+                    var tp = new Shapes.Path { Data = pg, IsHitTestVisible = false, Opacity = Math.Clamp(s.Opacity ?? 1, 0, 1), StrokeLineJoin = PenLineJoin.Round };
+                    var fillColor = pf == null ? _vm.FillOf(s) : AnnotateViewModel.ParseHex(pf);
+                    if (fillColor is { } tf) tp.Fill = new SolidColorBrush(tf);
+                    if (_vm.StrokeOf(s) is { } ts) { tp.Stroke = new SolidColorBrush(ts); tp.StrokeThickness = _vm.StrokePxOf(s); }
+                    Overlay.Children.Add(tp);
+                }
+                // the box of area type being written or picked (thin, like Illustrator's)
+                if (txt.Mode == "area" && (_vm.EditingText == s || _vm.Selection.Contains(s)))
+                {
+                    var bx = TextLayout.LocalBox(txt);
+                    var frame = new Shapes.Rectangle
+                    {
+                        Width = bx.Width, Height = bx.Height, Stroke = new SolidColorBrush(Color.FromRgb(0x2E, 0x8B, 0xFF)), StrokeThickness = 1 / _zoom, IsHitTestVisible = false,
+                        RenderTransform = new MatrixTransform(TextLayout.PlacementOf(txt, bx)),
+                    };
+                    Overlay.Children.Add(frame);
+                }
                 continue;
             }
             if (_vm.HasOwnColors(s))

@@ -199,118 +199,45 @@ public partial class AnnotateView
         Live.Children.Add(label);
     }
 
-    // ------------------------------------------------------------------ the editor
-    private TextBox? _editor;
+    // ------------------------------------------------------------------ the editor (NEURAINK's own, over the text)
+    private TextEditorSurface? _editor;
     private Segment? _editorSeg;
+    /// <summary>The editor open over a text (the screenshot test).</summary>
+    public TextEditorSurface? Editor => _editor;
+    /// <summary>The font list opened from the Control bar (the screenshot test).</summary>
+    public void OpenFontList() => OnFontButton(FontBox, new RoutedEventArgs());
 
     private void OnTextEditRequested(Segment s)
     {
         CloseEditor();
-        if (s.TextObj is not { } t || _vm == null) return;
+        if (s.TextObj == null || _vm == null) return;
         _editorSeg = s;
-        var tb = new TextBox
-        {
-            Text = t.Content, AcceptsReturn = true, AcceptsTab = false, BorderThickness = new Thickness(0), Padding = new Thickness(0), Background = Brushes.Transparent,
-            MinWidth = 4, Focusable = true, CaretBrush = new SolidColorBrush(ThemeService.AccentColor), SelectionBrush = new SolidColorBrush(ThemeService.AccentColor),
-            Style = null, Template = EditorTemplate(), RenderTransformOrigin = new Point(0, 0),
-        };
-        NumberWheel.SetOff(tb, true);
-        _editor = tb;
-        StyleEditor();
-        tb.TextChanged += (_, _) => { _vm?.TypingText(tb.Text); PlaceEditor(); };
-        tb.SizeChanged += (_, _) => PlaceEditor();
-        tb.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == Key.Escape) { CommitEditor(); _vm?.UseSelect(); Focus(); e.Handled = true; }
-        };
-        TextLayer.Children.Add(tb);
+        var ed = new TextEditorSurface(_vm, s, Color.FromRgb(0x2E, 0x8B, 0xFF));
+        ed.Finished += () => { CommitEditor(); _vm?.UseSelect(); Focus(); };
+        _editor = ed;
+        TextLayer.Children.Add(ed);
         Draw();
-        Dispatcher.BeginInvoke(() => { tb.Focus(); tb.CaretIndex = tb.Text.Length; PlaceEditor(); }, System.Windows.Threading.DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(() =>
+        {
+            ed.Focus();
+            Keyboard.Focus(ed);
+            // opened by a click on the text: the caret where it was clicked; else at the end
+            var at = Mouse.GetPosition(ed);
+            bool onIt = at.X >= 0 && at.Y >= 0 && at.X <= ed.ActualWidth && at.Y <= ed.ActualHeight;
+            ed.SetCaret(onIt && s.TextObj.Content.Length > 0 ? ed.HitIndex(at - new Vector(4, 2)) : s.TextObj.Content.Length);
+        }, System.Windows.Threading.DispatcherPriority.Input);
     }
 
-    /// <summary>A bare editor: no frame, no margins, so its letters sit where the text is drawn.</summary>
-    private static ControlTemplate EditorTemplate()
-    {
-        var t = new ControlTemplate(typeof(TextBox));
-        var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
-        host.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
-        host.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Hidden);
-        host.SetValue(FrameworkElement.MarginProperty, new Thickness(0));
-        host.SetValue(Control.PaddingProperty, new Thickness(0));
-        t.VisualTree = host;
-        return t;
-    }
+    /// <summary>A setting changed from the bar or the panel: the editor follows the new layout (and keeps the keyboard).</summary>
+    private void StyleEditor() => _editor?.Restyled();
+    private void RememberEditor() => _editor?.Snapshot();
 
-    /// <summary>The editor takes the text's font, size, colour, alignment and digits.</summary>
-    private void StyleEditor()
-    {
-        if (_editor is not { } tb || _editorSeg?.TextObj is not { } t || _vm == null) return;
-        var st = t.Style;
-        var face = TextLayout.TypefaceOf(st);
-        tb.FontFamily = face.FontFamily;
-        tb.FontWeight = face.Weight;
-        tb.FontStyle = face.Style;
-        tb.FontSize = TextLayout.SizePx(st);
-        var fill = _vm.FillOf(_editorSeg) ?? _vm.StrokeOf(_editorSeg) ?? Colors.Black;
-        tb.Foreground = new SolidColorBrush(fill);
-        tb.FlowDirection = t.Rtl && t.Mode != "vertical" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        // in the editor's own direction: "right" is its start when it runs right to left
-        var align = t.Mode == "vertical" ? TextAlignment.Center : st.Align switch
-        {
-            "center" => TextAlignment.Center,
-            "justify" => TextAlignment.Justify,
-            "left" => t.Rtl ? TextAlignment.Right : TextAlignment.Left,
-            _ => t.Rtl ? TextAlignment.Left : TextAlignment.Right,
-        };
-        tb.TextAlignment = align;
-        TextBlock.SetLineHeight(tb, TextLayout.LeadingPx(st));
-        TextBlock.SetLineStackingStrategy(tb, LineStackingStrategy.BlockLineHeight);
-        tb.Language = System.Windows.Markup.XmlLanguage.GetLanguage(TextLayout.CultureOf(st.Lang).IetfLanguageTag);
-        if (st.Digits == "arabic") NumberSubstitution.SetSubstitution(tb, NumberSubstitutionMethod.European);
-        else
-        {
-            NumberSubstitution.SetCultureSource(tb, NumberCultureSource.Override);
-            NumberSubstitution.SetCultureOverride(tb, CultureInfo.GetCultureInfo(st.Digits == "persian" ? "fa-IR" : "ar-SA"));
-            NumberSubstitution.SetSubstitution(tb, NumberSubstitutionMethod.Traditional);
-        }
-        switch (t.Mode)
-        {
-            case "area":
-                tb.TextWrapping = TextWrapping.Wrap; tb.Width = t.W; tb.Height = t.H; tb.MaxWidth = double.PositiveInfinity;
-                break;
-            case "vertical":
-                tb.TextWrapping = TextWrapping.Wrap; tb.Width = TextLayout.SizePx(st) * 1.35; tb.Height = double.NaN;
-                break;
-            default:
-                tb.TextWrapping = TextWrapping.NoWrap; tb.Width = double.NaN; tb.Height = double.NaN;
-                break;
-        }
-        PlaceEditor();
-    }
-
-    /// <summary>The editor over the text: its box, then the text's scale, baseline and matrix (a turned text is written turned).</summary>
-    private void PlaceEditor()
-    {
-        if (_editor is not { } tb || _editorSeg?.TextObj is not { } t) return;
-        double w = tb.ActualWidth > 0 ? tb.ActualWidth : 4, h = tb.ActualHeight > 0 ? tb.ActualHeight : TextLayout.LeadingPx(t.Style);
-        var box = t.Mode switch
-        {
-            "area" => new Rect(t.X, t.Y, t.W, t.H),
-            "vertical" => new Rect(t.X - w / 2, t.Y, w, h),
-            _ => new Rect(t.Rtl ? t.X - w : t.X, t.Y, w, h),
-        };
-        Canvas.SetLeft(tb, 0);
-        Canvas.SetTop(tb, 0);
-        tb.RenderTransform = new MatrixTransform(TextLayout.PlacementOf(t, box));
-    }
-
-    /// <summary>The text written is kept (an empty one goes) and the editor closes.</summary>
+    /// <summary>The writing is kept (an empty text goes) and the editor closes.</summary>
     private void CommitEditor()
     {
         if (_editor == null || _vm == null) return;
-        var text = _editor.Text;
         CloseEditor();
-        _vm.CommitText(text);
+        _vm.CommitText(null);
     }
 
     private void CloseEditor()
@@ -320,16 +247,121 @@ public partial class AnnotateView
         _editorSeg = null;
     }
 
-    /// <summary>The text being written is drawn by its editor (not twice).</summary>
-    private bool IsBeingWritten(Segment s) => _editorSeg == s && _editor != null;
 
-    // ------------------------------------------------------------------ the Control bar's and the Character panel's fields
-    private void OnFontPicked(object sender, SelectionChangedEventArgs e)
+    // ------------------------------------------------------------------ the font list (note 107)
+    /// <summary>A font of the list: its name, and its star (a favourite).</summary>
+    public sealed class FontItem(string name, bool fav) : System.ComponentModel.INotifyPropertyChanged
     {
-        if (_vm == null || sender is not ComboBox c || c.SelectedItem is not string f) return;
-        _vm.TextFont = f;
-        c.SelectedIndex = -1;
-        c.Text = _vm.TextFont;
+        public string Name { get; } = name;
+        private bool _fav = fav;
+        public bool Favorite { get => _fav; set { _fav = value; PropertyChanged?.Invoke(this, new(nameof(Star))); } }
+        /// <summary>★ (a favourite) or ☆.</summary>
+        public string Star => _fav ? "\uE735" : "\uE734";
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+
+    private List<FontItem>? _fontItems;
+    private bool _arabicKnown;
+
+    private void OnFontButton(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null || sender is not FrameworkElement b) return;
+        var favs = _vm.FavoriteFonts;
+        _fontItems = TextLayout.FontNames.Select(n => new FontItem(n, favs.Contains(n, StringComparer.OrdinalIgnoreCase))).ToList();
+        FontPopup.PlacementTarget = b;
+        FontSearch.Text = "";
+        FilterFonts();
+        FontPopup.IsOpen = true;
+        // the font in use: picked and in sight
+        var cur = _fontItems.FirstOrDefault(f => f.Name.Equals(_vm.TextFont, StringComparison.OrdinalIgnoreCase));
+        if (cur != null && FontList.Items.Contains(cur)) { FontList.SelectedItem = cur; FontList.ScrollIntoView(cur); }
+        Dispatcher.BeginInvoke(() => { FontSearch.Focus(); Keyboard.Focus(FontSearch); }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnFontPopupClosed(object? sender, EventArgs e) => ReturnToEditor();
+
+    private void OnFontSearch(object sender, TextChangedEventArgs e) => FilterFonts();
+
+    private void OnFontFilter(object sender, RoutedEventArgs e)
+    {
+        if (_fontItems == null) return;
+        if (FontArabic.IsChecked == true && !_arabicKnown)
+        {
+            // which fonts have Arabic letters: looked up once, away from the window
+            FontCount.Text = "…";
+            var names = _fontItems.Select(f => f.Name).ToList();
+            System.Threading.Tasks.Task.Run(() => { foreach (var n in names) TextLayout.HasArabic(n); })
+                .ContinueWith(_ => Dispatcher.BeginInvoke(() => { _arabicKnown = true; FilterFonts(); }));
+            return;
+        }
+        FilterFonts();
+    }
+
+    /// <summary>The list as searched and filtered: the words typed anywhere in the name (all of them), favourites first.</summary>
+    private void FilterFonts()
+    {
+        if (_fontItems == null || _vm == null) return;
+        var q = FontSearch.Text.Trim();
+        FontSearchHint.Visibility = q.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var words = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        IEnumerable<FontItem> list = _fontItems.Where(f => words.All(w => f.Name.Contains(w, StringComparison.OrdinalIgnoreCase)));
+        if (FontFav.IsChecked == true) list = list.Where(f => f.Favorite);
+        else if (FontRecent.IsChecked == true)
+        {
+            var recent = _vm.RecentFonts;
+            list = list.Where(f => recent.Contains(f.Name, StringComparer.OrdinalIgnoreCase)).OrderBy(f => recent.FindIndex(r => r.Equals(f.Name, StringComparison.OrdinalIgnoreCase)));
+        }
+        else if (FontArabic.IsChecked == true && _arabicKnown) list = list.Where(f => TextLayout.HasArabic(f.Name));
+        if (FontRecent.IsChecked != true) list = list.OrderBy(f => f.Favorite ? 0 : 1).ThenBy(f => q.Length > 0 && f.Name.StartsWith(q, StringComparison.OrdinalIgnoreCase) ? 0 : 1);
+        var shown = list.ToList();
+        FontList.ItemsSource = shown;
+        FontCount.Text = string.Format(Loc.T("Type.FontsCount"), shown.Count);
+        if (shown.Count > 0 && q.Length > 0) { FontList.SelectedIndex = 0; FontList.ScrollIntoView(shown[0]); }
+    }
+
+    /// <summary>↑ ↓ through the list from the search field, Enter takes the font, Esc closes.</summary>
+    private void OnFontSearchKey(object sender, KeyEventArgs e)
+    {
+        int n = FontList.Items.Count;
+        switch (e.Key)
+        {
+            case Key.Down or Key.Up when n > 0:
+                int i = Math.Clamp(FontList.SelectedIndex + (e.Key == Key.Down ? 1 : -1), 0, n - 1);
+                FontList.SelectedIndex = i;
+                FontList.ScrollIntoView(FontList.SelectedItem);
+                if (sender == FontList) FontSearch.Focus();
+                break;
+            case Key.Enter:
+                if ((FontList.SelectedItem ?? (n > 0 ? FontList.Items[0] : null)) is FontItem f) PickFont(f.Name);
+                break;
+            case Key.Escape: FontPopup.IsOpen = false; break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void OnFontListClick(object sender, MouseButtonEventArgs e)
+    {
+        // the star is not a pick
+        for (var d = e.OriginalSource as DependencyObject; d != null && d != FontList; d = VisualTreeHelper.GetParent(d))
+            if (d is Button) return;
+        if ((e.OriginalSource as FrameworkElement)?.DataContext is FontItem f) PickFont(f.Name);
+    }
+
+    private void OnFontStar(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.Tag is not FontItem f) return;
+        f.Favorite = !f.Favorite;
+        _vm.SetFavoriteFont(f.Name, f.Favorite);
+        if (FontFav.IsChecked == true) FilterFonts();
+        e.Handled = true;
+    }
+
+    private void PickFont(string name)
+    {
+        if (_vm == null) return;
+        FontPopup.IsOpen = false;
+        _vm.TextFont = name;
         ReturnToEditor();
     }
 

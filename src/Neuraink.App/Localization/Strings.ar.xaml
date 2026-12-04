@@ -542,4 +542,22 @@
     <sys:String x:Key="Type.Language">اللغة</sys:String>
     <sys:String x:Key="Type.Digits">الأرقام</sys:String>
     <sys:String x:Key="Layers.Text">نص</sys:String>
+    <sys:String x:Key="Type.TrackingTip">تباعد الحروف (بالألف من الـ em) — Alt+← / → أثناء الكتابة</sys:String>
+    <sys:String x:Key="Type.KerningTip">Kerning — Auto / Metrics: أزواج الخط نفسه؛ Optical؛ 0: بدون. Alt+← / → بين حرفين</sys:String>
+    <sys:String x:Key="Type.RotationTip">تدوير الحروف (درجات)</sys:String>
+    <sys:String x:Key="Type.SmallCaps">Small Caps</sys:String>
+    <sys:String x:Key="Type.Super">Superscript (مرتفع)</sys:String>
+    <sys:String x:Key="Type.Sub">Subscript (منخفض)</sys:String>
+    <sys:String x:Key="Type.Harakat">الحركات (التشكيل)</sys:String>
+    <sys:String x:Key="Type.MarkXTip">تحريك الحركات أفقيًا بعيدًا عن حروفها (pt)</sys:String>
+    <sys:String x:Key="Type.MarkYTip">تحريك الحركات لأعلى / لأسفل بعيدًا عن حروفها (pt)</sys:String>
+    <sys:String x:Key="Type.MarkFillTip">الحركات بلونها الخاص: لون التعبئة الأمامي (ضغطة ثانية: ترجع للون الحروف)</sys:String>
+    <sys:String x:Key="Type.Ligatures">Ligatures (الحروف اللاتينية fi و fl …)</sys:String>
+    <sys:String x:Key="Type.FontSearch">ابحث عن خط</sys:String>
+    <sys:String x:Key="Type.FontsAll">الكل</sys:String>
+    <sys:String x:Key="Type.FontsFav">★ المفضلة</sys:String>
+    <sys:String x:Key="Type.FontsRecent">الأخيرة</sys:String>
+    <sys:String x:Key="Type.FontsArabic">عربي</sys:String>
+    <sys:String x:Key="Type.FontsCount">عدد الخطوط: {0}</sys:String>
+    <sys:String x:Key="Type.FontStar">مفضّل</sys:String>
 </ResourceDictionary>

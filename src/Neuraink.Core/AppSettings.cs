@@ -32,6 +32,10 @@ public sealed class AppSettings
     /// <summary>The Type tool last used (the button shows it), and the style of the next text.</summary>
     public string TypeTool { get; set; } = "rtl";
     public TextStyle TextDefaults { get; set; } = new();
+    /// <summary>The fonts starred in the font list (shown first, and alone with the ★ filter).</summary>
+    public List<string> FavoriteFonts { get; set; } = [];
+    /// <summary>The fonts used last (the top of the font list).</summary>
+    public List<string> RecentFonts { get; set; } = [];
     /// <summary>The groups of the Brushes list (their brushes say which group they are in).</summary>
     public List<BrushGroup> BrushGroups { get; set; } = [];
 

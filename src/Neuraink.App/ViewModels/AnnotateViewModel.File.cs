@@ -13,7 +13,19 @@ public sealed partial class AnnotateViewModel
     /// <summary>The drawings shown (hidden ones are not written, like hidden layers in Illustrator), each as its own shape with its opacity.</summary>
     private List<DocumentFiles.Shape> ShownShapes() =>
         DrawOrder().Where(s => (s.Stroke is { Count: > 0 } && s.Brush != null || IsText(s)) && !IsHidden(s))
-                   .Select(s => IsDesign || IsText(s) ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
+                   .SelectMany(s => IsText(s) ? TextShapes(s) : new List<DocumentFiles.Shape> { IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1)) }).ToList();
+
+    /// <summary>A text written out: each run in its own fill (a word, a letter or the harakat coloured apart), the text's stroke round each.</summary>
+    private List<DocumentFiles.Shape> TextShapes(Segment s)
+    {
+        var list = new List<DocumentFiles.Shape>();
+        foreach (var (g, f) in TextLayout.PiecesOf(s.TextObj!))
+        {
+            var fill = f == null ? FillOf(s) : ParseHex(f);
+            list.Add(new(g, Math.Clamp(s.Opacity ?? 1, 0, 1), fill, StrokeOf(s), StrokePxOf(s), fill == null));
+        }
+        return list;
+    }
 
     /// <summary>Design Mode: a drawing with its own fill and stroke (the training never sees these colours).</summary>
     private DocumentFiles.Shape DesignShape(Segment s) =>

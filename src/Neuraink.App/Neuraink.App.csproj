@@ -16,6 +16,8 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+    <!-- text shaping (Arabic joining, marks, kerning, ligatures): HarfBuzz, MIT -->
+    <PackageReference Include="HarfBuzzSharp" Version="8.3.1.1" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Neuraink.Core\Neuraink.Core.csproj" />

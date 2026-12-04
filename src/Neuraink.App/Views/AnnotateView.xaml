@@ -37,6 +37,50 @@
             </Setter>
         </Style>
         <!-- the small toggles of the Control bar (alignment) and of the Character panel -->
+        <!-- the font field: a button that opens the font list -->
+        <Style x:Key="FontButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+        </Style>
+        <Style x:Key="FontFilter" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#F2FFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bd" CornerRadius="4" Padding="9,3" Background="#14FFFFFF">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#28FFFFFF" /></Trigger>
+                            <Trigger Property="IsChecked" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrandBrush}" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FontRow" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="2,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="#1EFFFFFF" /></Trigger>
+                            <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="#55FFFFFF" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="AlignToggle" TargetType="ToggleButton">
             <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="24" />
@@ -219,20 +263,12 @@
                         Visibility="{Binding ShowTextBar, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{DynamicResource Type.Character}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" TextDecorations="Underline" Cursor="Hand"
                            MouseLeftButtonUp="OnCharacterLink" ToolTip="{DynamicResource Panels.Character}" />
-                <ComboBox x:Name="FontBox" ItemsSource="{Binding FontNames, Mode=OneTime}" Text="{Binding TextFont, UpdateSourceTrigger=LostFocus}" IsEditable="True"
-                          IsTextSearchEnabled="True" Width="170" Height="24" MinHeight="0" Padding="6,0" FontSize="12" MaxDropDownHeight="420" svc:NumberWheel.Off="True"
-                          SelectionChanged="OnFontPicked" KeyDown="OnTextFieldKey" ToolTip="{DynamicResource Type.FontTip}">
-                    <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <!-- each font shown in itself -->
-                            <DockPanel Width="330">
-                                <TextBlock DockPanel.Dock="Right" Text="أبجد Abc" FontFamily="{Binding}" FontSize="15" Margin="12,0,0,0" Foreground="#FF1B1B1B" />
-                                <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                            </DockPanel>
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
+                <Button x:Name="FontBox" Style="{StaticResource FontButton}" Width="170" Click="OnFontButton" ToolTip="{DynamicResource Type.FontTip}">
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding TextFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </DockPanel>
+                </Button>
                 <ComboBox ItemsSource="{Binding TextFaces}" SelectedItem="{Binding TextFace}" Width="110" Height="24" MinHeight="0" Padding="6,0" FontSize="12" Margin="6,0,0,0"
                           ToolTip="{DynamicResource Type.FaceTip}" />
                 <ComboBox x:Name="SizeBox" ItemsSource="{Binding TextSizeItems, Mode=OneTime}" Text="{Binding TextSizeText, UpdateSourceTrigger=LostFocus}" IsEditable="True"
@@ -647,17 +683,19 @@
                                 <Button HorizontalAlignment="Left" Padding="8,3" Margin="0,0,0,10" Click="OnTouchType" ToolTip="{DynamicResource Type.Soon}">
                                     <TextBlock Text="{DynamicResource Type.Touch}" />
                                 </Button>
-                                <ComboBox ItemsSource="{Binding FontNames, Mode=OneTime}" Text="{Binding TextFont, UpdateSourceTrigger=LostFocus}" IsEditable="True" IsTextSearchEnabled="True"
-                                          MaxDropDownHeight="420" Margin="0,0,0,6" svc:NumberWheel.Off="True" SelectionChanged="OnFontPicked" KeyDown="OnTextFieldKey">
-                                    <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
-                                </ComboBox>
+                                <Button Style="{StaticResource FontButton}" Height="28" Margin="0,0,0,6" Click="OnFontButton" ToolTip="{DynamicResource Type.FontTip}">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="6,0,0,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding TextFont}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </DockPanel>
+                                </Button>
                                 <ComboBox ItemsSource="{Binding TextFaces}" SelectedItem="{Binding TextFace}" Margin="0,0,0,10" />
                                 <!-- size · leading / vertical · horizontal scale / baseline -->
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="26" /><ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
                                     <TextBlock Text="tT" FontWeight="Bold" VerticalAlignment="Center" ToolTip="{DynamicResource Type.SizeTip}" />
                                     <TextBox Grid.Column="1" Text="{Binding TextSizeText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="0.5" />
                                     <TextBlock Grid.Column="3" Text="⇕A" VerticalAlignment="Center" ToolTip="{DynamicResource Type.LeadingTip}" />
@@ -668,17 +706,22 @@
                                     <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding TextHScaleText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="1" />
                                     <TextBlock Grid.Row="2" Text="Aª" VerticalAlignment="Center" ToolTip="{DynamicResource Type.BaselineTip}" />
                                     <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TextBaselineText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" />
-                                    <TextBlock Grid.Row="2" Grid.Column="3" Text="VA" VerticalAlignment="Center" Opacity="0.45" ToolTip="{DynamicResource Type.SoonTracking}" />
-                                    <TextBox Grid.Row="2" Grid.Column="4" Text="0" IsEnabled="False" Margin="0,0,0,6" ToolTip="{DynamicResource Type.SoonTracking}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="3" Text="VA" VerticalAlignment="Center" ToolTip="{DynamicResource Type.TrackingTip}" />
+                                    <TextBox x:Name="TrackingBox" Grid.Row="2" Grid.Column="4" Text="{Binding TextTrackingText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="10" ToolTip="{DynamicResource Type.TrackingTip}" />
+                                    <TextBlock Grid.Row="3" Text="V/A" VerticalAlignment="Center" ToolTip="{DynamicResource Type.KerningTip}" />
+                                    <ComboBox Grid.Row="3" Grid.Column="1" ItemsSource="{Binding KerningItems, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TextKerning}"
+                                              Margin="0,0,0,6" ToolTip="{DynamicResource Type.KerningTip}" />
+                                    <TextBlock Grid.Row="3" Grid.Column="3" Text="⟲T" VerticalAlignment="Center" ToolTip="{DynamicResource Type.RotationTip}" />
+                                    <TextBox Grid.Row="3" Grid.Column="4" Text="{Binding TextRotationText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" ToolTip="{DynamicResource Type.RotationTip}" />
                                 </Grid>
                                 <!-- the forms of the letters -->
                                 <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
                                     <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextCaps, Mode=OneWay}" Command="{Binding ToggleCapsCommand}" ToolTip="{DynamicResource Type.Caps}">
                                         <TextBlock Text="TT" FontWeight="SemiBold" />
                                     </ToggleButton>
-                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSmallCaps}"><TextBlock Text="Tт" FontWeight="SemiBold" /></ToggleButton>
-                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSuper}"><TextBlock Text="T¹" FontWeight="SemiBold" /></ToggleButton>
-                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSub}"><TextBlock Text="T₁" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextSmallCaps, Mode=OneWay}" Command="{Binding ToggleSmallCapsCommand}" ToolTip="{DynamicResource Type.SmallCaps}"><TextBlock Text="Tт" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextSuper, Mode=OneWay}" Command="{Binding ToggleSuperCommand}" ToolTip="{DynamicResource Type.Super}"><TextBlock Text="T¹" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextSub, Mode=OneWay}" Command="{Binding ToggleSubCommand}" ToolTip="{DynamicResource Type.Sub}"><TextBlock Text="T₁" FontWeight="SemiBold" /></ToggleButton>
                                     <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextUnderline, Mode=OneWay}" Command="{Binding ToggleUnderlineCommand}" ToolTip="{DynamicResource Type.Underline}">
                                         <TextBlock Text="T" FontWeight="SemiBold" TextDecorations="Underline" />
                                     </ToggleButton>
@@ -686,6 +729,21 @@
                                         <TextBlock Text="T" FontWeight="SemiBold" TextDecorations="Strikethrough" />
                                     </ToggleButton>
                                 </StackPanel>
+                                <!-- the harakat: moved apart from their letters, and their own colour -->
+                                <TextBlock Text="{DynamicResource Type.Harakat}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="8" /><ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="↔ـَ" VerticalAlignment="Center" ToolTip="{DynamicResource Type.MarkXTip}" />
+                                    <TextBox Grid.Column="1" Text="{Binding TextMarkXText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="0.5" ToolTip="{DynamicResource Type.MarkXTip}" />
+                                    <TextBlock Grid.Column="3" Text="↕ـَ" VerticalAlignment="Center" ToolTip="{DynamicResource Type.MarkYTip}" />
+                                    <TextBox Grid.Column="4" Text="{Binding TextMarkYText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="0.5" ToolTip="{DynamicResource Type.MarkYTip}" />
+                                    <ToggleButton Grid.Column="6" Style="{StaticResource AlignToggle}" IsChecked="{Binding TextMarkHasFill, Mode=OneWay}" Command="{Binding ToggleMarkFillCommand}" ToolTip="{DynamicResource Type.MarkFillTip}">
+                                        <Border Width="14" Height="14" CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource TextFillColorSecondaryBrush}" Background="{Binding TextMarkFillBrush}" />
+                                    </ToggleButton>
+                                </Grid>
+                                <CheckBox IsChecked="{Binding TextLigatures}" Content="{DynamicResource Type.Ligatures}" Margin="0,0,0,8" />
                                 <DockPanel Margin="0,0,0,6">
                                     <TextBlock Text="{DynamicResource Type.Language}" Width="64" VerticalAlignment="Center" />
                                     <ComboBox ItemsSource="{Binding TextLangItems, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TextLang}" />
@@ -695,6 +753,44 @@
                                     <ComboBox ItemsSource="{Binding TextDigitItems, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TextDigits}" />
                                 </DockPanel>
                             </StackPanel>
+                        </Border>
+                    </Popup>
+                    <!-- the font list (like Illustrator's): search, ★ favourites, recent, Arabic; each font shown in itself -->
+                    <Popup x:Name="FontPopup" Placement="Bottom" VerticalOffset="2" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade" Closed="OnFontPopupClosed">
+                        <Border Width="400" CornerRadius="8" Padding="8" Background="#FA26262A" BorderBrush="#46FFFFFF" BorderThickness="1" FlowDirection="LeftToRight"
+                                TextElement.Foreground="#F2FFFFFF" TextElement.FontSize="12">
+                            <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="3" Opacity="0.5" /></Border.Effect>
+                            <DockPanel>
+                                <Grid DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <TextBox x:Name="FontSearch" Height="28" Padding="26,3,6,3" TextChanged="OnFontSearch" PreviewKeyDown="OnFontSearchKey" svc:NumberWheel.Off="True" />
+                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE721;" FontSize="12" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False" Opacity="0.7" />
+                                    <TextBlock x:Name="FontSearchHint" Text="{DynamicResource Type.FontSearch}" Margin="28,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False" Opacity="0.5" />
+                                </Grid>
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                                    <RadioButton x:Name="FontAll" Style="{StaticResource FontFilter}" Content="{DynamicResource Type.FontsAll}" IsChecked="True" Checked="OnFontFilter" />
+                                    <RadioButton x:Name="FontFav" Style="{StaticResource FontFilter}" Content="{DynamicResource Type.FontsFav}" Checked="OnFontFilter" />
+                                    <RadioButton x:Name="FontRecent" Style="{StaticResource FontFilter}" Content="{DynamicResource Type.FontsRecent}" Checked="OnFontFilter" />
+                                    <RadioButton x:Name="FontArabic" Style="{StaticResource FontFilter}" Content="{DynamicResource Type.FontsArabic}" Checked="OnFontFilter" />
+                                </StackPanel>
+                                <TextBlock x:Name="FontCount" DockPanel.Dock="Bottom" Opacity="0.55" FontSize="11" Margin="4,6,0,0" />
+                                <ListBox x:Name="FontList" Height="380" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" PreviewMouseLeftButtonUp="OnFontListClick"
+                                         PreviewKeyDown="OnFontSearchKey" ItemContainerStyle="{StaticResource FontRow}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Height="30" Background="Transparent">
+                                                <Button DockPanel.Dock="Left" Click="OnFontStar" Tag="{Binding}" Width="24" Height="24" Padding="0" Margin="0,0,4,0" Background="Transparent" BorderThickness="0"
+                                                        Focusable="False" Cursor="Hand" ToolTip="{DynamicResource Type.FontStar}">
+                                                    <TextBlock Style="{StaticResource Icon}" FontSize="12" Foreground="#FFFFC83D" Text="{Binding Star}" />
+                                                </Button>
+                                                <!-- the preview: light on the dark list, in the font itself -->
+                                                <TextBlock DockPanel.Dock="Right" Text="أبجد Abc" FontFamily="{Binding Name}" FontSize="16" Foreground="#FFFFFFFF" Margin="10,0,6,0" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Name}" Foreground="#F2FFFFFF" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </DockPanel>
                         </Border>
                     </Popup>
                     <Button x:Name="CharacterButton" Style="{StaticResource RailButton}" Width="30" Height="30" Click="OnCharacterPanel" ToolTip="{DynamicResource Panels.Character}">
