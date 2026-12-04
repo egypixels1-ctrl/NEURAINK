@@ -55,9 +55,18 @@ public static class TextLayout
         var st = t.Style;
         // the lines of right-to-left text keep their order with Latin words and numbers in them (an RTL embedding per line)
         if (t.Rtl && t.Mode != "vertical") text = string.Join("\n", text.Split('\n').Select(l => "‫" + l + "‬"));
+        // vertical type: one character under another (each its own line)
+        if (t.Mode == "vertical")
+        {
+            var chars = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+            var parts = new List<string>();
+            while (chars.MoveNext()) parts.Add((string)chars.Current);
+            text = string.Join("\n", parts.Where(p => p != "\n" && p != "\r"));
+        }
         var ft = new FormattedText(text.Length == 0 ? " " : text, CultureOf(st.Lang), FlowDirection.LeftToRight, TypefaceOf(st), SizePx(st), Brushes.Black, 1.0)
         {
             LineHeight = LeadingPx(st),
+            Trimming = TextTrimming.None,   // never "…": every letter shows
         };
         if (width is { } w) ft.MaxTextWidth = Math.Max(1, w);
         if (t.Mode == "area" && t.H > 0) ft.MaxTextHeight = Math.Max(ft.LineHeight, t.H);
