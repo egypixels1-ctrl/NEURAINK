@@ -542,6 +542,47 @@ public partial class App : Application
                     a.DeleteDesignCommand.Execute(null);   // shown with its bar
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "type-tools":
+                // the Type tools in Design Mode: point type (right to left, Arabic with a Latin word and digits), area type in a dragged
+                // box, vertical type; the Control bar shows Character / Paragraph; the .ai keeps the texts; the Character panel opens
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Type", 1400, 900, "white");
+                    d.UseType("rtl");
+                    Check(d.IsTypeMode && d.ShowTextBar, "type-tools: the Type tool did not come with its Control bar");
+                    d.TextFont = "Arial";
+                    d.TextSize = 60;
+                    d.BeginTextAt(new Point(1250, 160), null, 1);
+                    Check(d.EditingText != null, "type-tools: a click did not start a text");
+                    d.CommitText("مرحبا NEURAINK 2026");
+                    d.TextDigits = "hindi";
+                    d.TextSize = 24;
+                    d.BeginTextAt(new Point(700, 300), new Rect(700, 300, 600, 400), 1);
+                    d.CommitText("هذا نص داخل مربع يلتف من تلقاء نفسه عندما يصل إلى حافة المربع، تمامًا مثل Illustrator. الرقم 123 بالأرقام الهندية.");
+                    d.UseType("vertical");
+                    d.TextDigits = "arabic";
+                    d.TextSize = 40;
+                    d.BeginTextAt(new Point(200, 250), null, 1);
+                    d.CommitText("NEURAINK");
+                    var texts = d.Ann.Segments.Where(x => x.TextObj != null).ToList();
+                    Check(texts.Count == 3, $"type-tools: {texts.Count} texts instead of 3");
+                    Check(texts.All(x => !TextLayout.Outline(x.TextObj!).IsEmpty()), "type-tools: a text has no outline");
+                    Check(texts.Count == 3 && texts[0].TextObj!.Mode == "point" && texts[1].TextObj!.Mode == "area" && texts[2].TextObj!.Mode == "vertical", "type-tools: the kinds of type");
+                    Check(texts.Count == 3 && TextLayout.Bounds(texts[1].TextObj!).Width <= 620, "type-tools: the area text did not wrap in its box");
+                    var path = Path.Combine(Path.GetTempPath(), "neuraink-type-test.ai");
+                    Check(d.WriteDocument(path) && DocumentFiles.ReadAi(path)?.Annotation?.Segments.Count(x => x.TextObj != null) == 3, "type-tools: the .ai did not keep the texts");
+                    // one picked: the bar shows its settings
+                    d.UseSelect();
+                    d.Selection.Clear();
+                    d.Selection.Add(texts[0]);
+                    d.NotifyTextBar(); d.NotifyTextStyle();
+                    Check(d.ShowTextBar && Math.Abs(d.TextSize - 60) < 0.01, "type-tools: the picked text's size is not shown");
+                    d.UseType("rtl");
+                    Dispatcher.BeginInvoke(() => { if (FindView(window) is { } view) view.OpenCharacterPanel(); }, DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "letters-search":
                 // the same header on the Letter library: a letter typed in the search box
                 vm.Go(vm.LettersPage);
@@ -673,5 +714,16 @@ public partial class App : Application
         catch { }
         MessageBox.Show(e.Exception.Message, "NEURAINK", MessageBoxButton.OK, MessageBoxImage.Warning);
         e.Handled = true;
+    }
+
+    private static Views.AnnotateView? FindView(DependencyObject root)
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+            if (c is Views.AnnotateView v) return v;
+            if (FindView(c) is { } found) return found;
+        }
+        return null;
     }
 }

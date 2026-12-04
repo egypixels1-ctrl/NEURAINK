@@ -75,6 +75,8 @@ public partial class AnnotateView : UserControl
         {
             _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
             _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
+            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor;
+            CommitEditor();
         }
         _vm = vm;
         if (_vm != null)
@@ -95,7 +97,10 @@ public partial class AnnotateView : UserControl
                 return w.ShowDialog() == true ? w.Selected : null;
             };
             _vm.LocateRow += OnLocateRow;
+            _vm.TextEditRequested += OnTextEditRequested;
+            _vm.TextStyleChanged += StyleEditor;
             UpdateShapeIcon();
+            UpdateTypeIcon();
             UpdateReference();
             Draw();
         }
@@ -115,6 +120,12 @@ public partial class AnnotateView : UserControl
                 break;
             case nameof(AnnotateViewModel.ShapeTool):
                 UpdateShapeIcon();
+                break;
+            case nameof(AnnotateViewModel.TypeTool):
+                UpdateTypeIcon();
+                break;
+            case nameof(AnnotateViewModel.EditingText):
+                if (_vm?.EditingText == null && _editor != null) { CloseEditor(); Draw(); }
                 break;
             case nameof(AnnotateViewModel.ShowRulers):
                 Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded);
@@ -407,6 +418,7 @@ public partial class AnnotateView : UserControl
         FinishNudge();
         if (_vm == null || _space) return;
         var p = e.GetPosition(Overlay);
+        if (_vm.IsTypeMode) { TypeDown(p, e); return; }
         if (_vm.IsShapeMode)
         {
             // a Shape tool: dragged from here (a click without a drag asks the exact sizes)
@@ -485,6 +497,7 @@ public partial class AnnotateView : UserControl
             DrawLive();
             return;
         }
+        if (TypeMove(e.GetPosition(Overlay))) return;
         if (_vm.IsShapeMode) { DrawLive(); return; }
         if (_vm.IsSelectMode) { SelectMove(p, e); return; }
         if (_vm.IsKnifeMode || _vm.IsScissorsMode)
@@ -554,6 +567,7 @@ public partial class AnnotateView : UserControl
 
     private void OnOverlayUp(object sender, MouseButtonEventArgs e)
     {
+        if (TypeUp(e.GetPosition(Overlay))) { e.Handled = true; return; }
         if (_shapeFrom is { } sf && _vm != null)
         {
             var to = _shapeTo ?? sf;
@@ -770,6 +784,15 @@ public partial class AnnotateView : UserControl
 
     private void SelectDown(Point p, MouseButtonEventArgs e)
     {
+        // a double click on a text writes in it (the Type tool comes, like Illustrator)
+        if (e.ClickCount >= 2 && _vm!.HitAny(p, 4 / _zoom) is { TextObj: not null } txt)
+        {
+            _vm.UseType(null);
+            UpdateTypeIcon();
+            _vm.EditText(txt);
+            e.Handled = true;
+            return;
+        }
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         _tFrom = p;
         _tMoved = false;
@@ -1158,6 +1181,7 @@ public partial class AnnotateView : UserControl
         : _vm.AdjustReference && _vm.IsArtboard ? Cursors.SizeAll
         : _vm.IsSelectMode ? Cursors.Arrow
         : _vm.IsCurvatureMode ? CursorFactory.Curvature
+        : _vm.IsTypeMode ? Cursors.IBeam
         : _vm.IsShapeMode ? Cursors.Cross
         : _vm.IsScissorsMode || _vm.IsKnifeMode ? Cursors.Cross
         : _vm.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
@@ -1237,6 +1261,8 @@ public partial class AnnotateView : UserControl
         }
         switch (e.Key)
         {
+            case Key.T when !ctrl && !shift: _vm.UseType(null); UpdateTypeIcon(); break;
+            case Key.T when shift && !ctrl: _vm.UseType("touch"); break;
             case Key.B when ctrl && shift: MainViewModel.Current?.ViewToggleTransformCommand.Execute(null); break;
             case Key.R when ctrl: _vm.ShowRulers = !_vm.ShowRulers; Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded); break;
             case Key.F2 when _vm.IsBrushTool: _vm.RenameBrushCommand.Execute(null); break;
@@ -1401,7 +1427,7 @@ public partial class AnnotateView : UserControl
         if (!_space && !_panning) Overlay.Cursor = ModeCursor();
 
         _vm.SyncLayerSelection();
-        foreach (var s in _vm.DrawOrder().Where(x => !_vm.IsHidden(x)))
+        foreach (var s in _vm.DrawOrder().Where(x => !_vm.IsHidden(x) && x.TextObj == null))
         {
             var c = _vm.ColorOf(s);
             bool on = s.Kind != "exclude" && s.Chip == _vm.Active;
@@ -1425,8 +1451,18 @@ public partial class AnnotateView : UserControl
         }
 
         // brush strokes: the letter traced with the calligraphic nib, in its colour
-        foreach (var s in _vm.DrawOrder().Where(x => x.Stroke is { Count: > 0 } && x.Brush != null && !_vm.IsHidden(x)))
+        foreach (var s in _vm.DrawOrder().Where(x => (x.Stroke is { Count: > 0 } && x.Brush != null || x.TextObj != null) && !_vm.IsHidden(x)))
         {
+            if (s.TextObj is { } txt)
+            {
+                // a text (the one being written is shown by its editor)
+                if (IsBeingWritten(s)) continue;
+                var tp = new Shapes.Path { Data = TextLayout.Outline(txt), IsHitTestVisible = false, Opacity = Math.Clamp(s.Opacity ?? 1, 0, 1), StrokeLineJoin = PenLineJoin.Round };
+                if (_vm.FillOf(s) is { } tf) tp.Fill = new SolidColorBrush(tf);
+                if (_vm.StrokeOf(s) is { } ts) { tp.Stroke = new SolidColorBrush(ts); tp.StrokeThickness = _vm.StrokePxOf(s); }
+                Overlay.Children.Add(tp);
+                continue;
+            }
             if (_vm.HasOwnColors(s))
             {
                 // Design Mode (and a shape coloured in Knowledge Studio): the drawing's own fill and stroke
@@ -1587,6 +1623,7 @@ public partial class AnnotateView : UserControl
         _livePath = null;
         _sweep = null;
         if (_vm?.Image == null) return;
+        DrawTypeBox();
         // a brush dragged over strokes: they show in the accent (they will take it)
         foreach (var t in _brushDropTargets)
             Live.Children.Add(new Shapes.Path
@@ -2304,7 +2341,6 @@ public partial class AnnotateView : UserControl
     }
 
     /// <summary>The Character panel: its icon only for now (the work on text comes next).</summary>
-    private void OnCharacterPanel(object sender, RoutedEventArgs e) => _vm?.ShowToast(Loc.T("Panels.CharacterSoon"));
 
     /// <summary>The hover of the tool bar: light grey with a dark icon (a darker grey with a light icon in a light theme).</summary>
     private void SetRailColors()

@@ -120,6 +120,12 @@ public sealed partial class AnnotateViewModel
             _ => Loc.T("Layers.Region"),
         };
         if (s.Shape != null) kind = Loc.T("ToolName." + s.Shape);
+        // a text: its first words, like Illustrator's layer of a text
+        if (s.TextObj is { } t)
+        {
+            var words = (t.Content ?? "").Replace('\n', ' ').Trim();
+            return words.Length == 0 ? $"<{Loc.T("Layers.Text")}>" : words.Length > 28 ? words[..28] + "…" : words;
+        }
         return s.Letter is { Length: > 0 } l ? $"<{kind}> {l}" : $"<{kind}>";
     }
 

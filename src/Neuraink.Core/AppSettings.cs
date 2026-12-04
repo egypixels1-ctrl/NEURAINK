@@ -29,6 +29,9 @@ public sealed class AppSettings
     public bool ShowTransform { get; set; } = true;
     /// <summary>The Brushes card: the list folded (the brush's settings stay shown).</summary>
     public bool BrushesFolded { get; set; }
+    /// <summary>The Type tool last used (the button shows it), and the style of the next text.</summary>
+    public string TypeTool { get; set; } = "rtl";
+    public TextStyle TextDefaults { get; set; } = new();
     /// <summary>The groups of the Brushes list (their brushes say which group they are in).</summary>
     public List<BrushGroup> BrushGroups { get; set; } = [];
 

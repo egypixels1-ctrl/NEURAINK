@@ -36,6 +36,31 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- the small toggles of the Control bar (alignment) and of the Character panel -->
+        <Style x:Key="AlignToggle" TargetType="ToggleButton">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="B" CornerRadius="4" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="#22808080" /></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="B" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                <Setter TargetName="B" Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.35" /></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </UserControl.Resources>
     <DockPanel>
         <!-- ============ the Control bar (like Illustrator's and InDesign's): a bar of its own under the menu bar, a line under it;
@@ -189,6 +214,45 @@
                     </Popup>
                 </StackPanel>
             </Border>
+            <!-- Type (a Type tool, or a text written or picked): Character: font · style · size — Paragraph: alignment -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" FlowDirection="LeftToRight"
+                        Visibility="{Binding ShowTextBar, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{DynamicResource Type.Character}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" TextDecorations="Underline" Cursor="Hand"
+                           MouseLeftButtonUp="OnCharacterLink" ToolTip="{DynamicResource Panels.Character}" />
+                <ComboBox x:Name="FontBox" ItemsSource="{Binding FontNames, Mode=OneTime}" Text="{Binding TextFont, UpdateSourceTrigger=LostFocus}" IsEditable="True"
+                          IsTextSearchEnabled="True" Width="170" Height="24" MinHeight="0" Padding="6,0" FontSize="12" MaxDropDownHeight="420" svc:NumberWheel.Off="True"
+                          SelectionChanged="OnFontPicked" KeyDown="OnTextFieldKey" ToolTip="{DynamicResource Type.FontTip}">
+                    <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- each font shown in itself -->
+                            <DockPanel Width="330">
+                                <TextBlock DockPanel.Dock="Right" Text="أبجد Abc" FontFamily="{Binding}" FontSize="15" Margin="12,0,0,0" Foreground="#FF1B1B1B" />
+                                <TextBlock Text="{Binding}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <ComboBox ItemsSource="{Binding TextFaces}" SelectedItem="{Binding TextFace}" Width="110" Height="24" MinHeight="0" Padding="6,0" FontSize="12" Margin="6,0,0,0"
+                          ToolTip="{DynamicResource Type.FaceTip}" />
+                <ComboBox x:Name="SizeBox" ItemsSource="{Binding TextSizeItems, Mode=OneTime}" Text="{Binding TextSizeText, UpdateSourceTrigger=LostFocus}" IsEditable="True"
+                          Width="78" Height="24" MinHeight="0" Padding="6,0" FontSize="12" Margin="6,0,0,0" SelectionChanged="OnSizePicked" KeyDown="OnTextFieldKey"
+                          ToolTip="{DynamicResource Type.SizeTip}" />
+                <Border Width="1" Margin="10,4" Background="{DynamicResource ShellLineBrush}" />
+                <TextBlock Text="{DynamicResource Type.Paragraph}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <ToggleButton IsChecked="{Binding TextAlignLeft, Mode=OneWay}" Command="{Binding SetTextAlignCommand}" CommandParameter="left" Style="{StaticResource AlignToggle}" ToolTip="{DynamicResource Type.AlignLeft}">
+                    <Path Data="M0,0 H14 M0,4 H9 M0,8 H14 M0,12 H9" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" />
+                </ToggleButton>
+                <ToggleButton IsChecked="{Binding TextAlignCenter, Mode=OneWay}" Command="{Binding SetTextAlignCommand}" CommandParameter="center" Style="{StaticResource AlignToggle}" ToolTip="{DynamicResource Type.AlignCenter}">
+                    <Path Data="M0,0 H14 M2.5,4 H11.5 M0,8 H14 M2.5,12 H11.5" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" />
+                </ToggleButton>
+                <ToggleButton IsChecked="{Binding TextAlignRight, Mode=OneWay}" Command="{Binding SetTextAlignCommand}" CommandParameter="right" Style="{StaticResource AlignToggle}" ToolTip="{DynamicResource Type.AlignRight}">
+                    <Path Data="M0,0 H14 M5,4 H14 M0,8 H14 M5,12 H14" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" />
+                </ToggleButton>
+                <ToggleButton IsChecked="{Binding TextAlignJustify, Mode=OneWay}" Command="{Binding SetTextAlignCommand}" CommandParameter="justify" Style="{StaticResource AlignToggle}" ToolTip="{DynamicResource Type.AlignJustify}">
+                    <Path Data="M0,0 H14 M0,4 H14 M0,8 H14 M0,12 H9" Stroke="{DynamicResource TextFillColorPrimaryBrush}" StrokeThickness="1.3" />
+                </ToggleButton>
+            </StackPanel>
             <Border />
         </DockPanel>
         </Border>
@@ -254,6 +318,24 @@
                             <Path x:Name="ShapeIcon" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.6" Width="18" Height="18" Stretch="Uniform"
                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <!-- the small triangle: more tools under it -->
+                            <Path Data="M5,0 L5,5 L0,5 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Opacity="0.8" />
+                        </Grid>
+                    </Button>
+                    <!-- Type tools (T): the last one picked shows; the mouse resting on it (or a long press) opens the ten of them -->
+                    <Button x:Name="TypeButton" ToolTip="{DynamicResource Type.Switch}" Click="OnTypeClick" PreviewMouseRightButtonDown="OnTypeRight"
+                            MouseEnter="OnTypeEnter" MouseLeave="OnTypeLeave">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsTypeMode}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Grid Width="26" Height="24">
+                            <ContentPresenter x:Name="TypeIcon" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             <Path Data="M5,0 L5,5 L0,5 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="5" Height="5" HorizontalAlignment="Right" VerticalAlignment="Bottom" Opacity="0.8" />
                         </Grid>
                     </Button>
@@ -429,6 +511,8 @@
                                             MouseRightButtonDown="OnOverlayRight" MouseRightButtonUp="OnOverlayRightUp" />
                                     <!-- what follows the mouse (the stroke being drawn, the nib, the rubber band): drawn alone, so nothing lags -->
                                     <Canvas x:Name="Live" IsHitTestVisible="False" />
+                                    <!-- the editor of the text being written (over the artboard, in its units) -->
+                                    <Canvas x:Name="TextLayer" />
                                 </Grid>
                             </ScrollViewer>
                         <!-- rulers (Ctrl+R): drag a guide out of them -->
@@ -544,7 +628,76 @@
             <!-- ============ a thin bar of panels beside the picture (like Illustrator's docked icons); Character first — its panel comes with the work on text ============ -->
             <Border Grid.Column="3" Style="{StaticResource Card}" Padding="3,6" Margin="6,0,0,0" CornerRadius="9" Width="38" VerticalAlignment="Stretch" FlowDirection="LeftToRight">
                 <StackPanel>
-                    <Button Style="{StaticResource RailButton}" Width="30" Height="30" Click="OnCharacterPanel" ToolTip="{DynamicResource Panels.Character}">
+                    <Popup x:Name="CharacterPopup" PlacementTarget="{Binding ElementName=CharacterButton}" Placement="Left" HorizontalOffset="-6" StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+                        <Border Width="300" CornerRadius="8" Padding="12,10" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}" BorderBrush="{DynamicResource ShellLineBrush}" BorderThickness="1"
+                                TextElement.FontSize="12" FlowDirection="LeftToRight">
+                            <Border.Effect><DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.4" /></Border.Effect>
+                            <StackPanel>
+                                <!-- tabs: Character (now), Glyphs and Paragraph (next) -->
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource PanelIconButton}" Click="OnCharacterClose" ToolTip="{DynamicResource Win.Close}">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="10" />
+                                    </Button>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{DynamicResource Panels.Character}" FontWeight="SemiBold" FontSize="13" Margin="0,0,14,0" />
+                                        <TextBlock Text="{DynamicResource Type.Glyphs}" Opacity="0.45" Margin="0,0,14,0" ToolTip="{DynamicResource Type.Soon}" />
+                                        <TextBlock Text="{DynamicResource Type.Paragraph}" Opacity="0.45" ToolTip="{DynamicResource Type.Soon}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Button HorizontalAlignment="Left" Padding="8,3" Margin="0,0,0,10" Click="OnTouchType" ToolTip="{DynamicResource Type.Soon}">
+                                    <TextBlock Text="{DynamicResource Type.Touch}" />
+                                </Button>
+                                <ComboBox ItemsSource="{Binding FontNames, Mode=OneTime}" Text="{Binding TextFont, UpdateSourceTrigger=LostFocus}" IsEditable="True" IsTextSearchEnabled="True"
+                                          MaxDropDownHeight="420" Margin="0,0,0,6" svc:NumberWheel.Off="True" SelectionChanged="OnFontPicked" KeyDown="OnTextFieldKey">
+                                    <ComboBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ComboBox.ItemsPanel>
+                                </ComboBox>
+                                <ComboBox ItemsSource="{Binding TextFaces}" SelectedItem="{Binding TextFace}" Margin="0,0,0,10" />
+                                <!-- size · leading / vertical · horizontal scale / baseline -->
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="26" /><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="26" /><ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions><RowDefinition /><RowDefinition /><RowDefinition /></Grid.RowDefinitions>
+                                    <TextBlock Text="tT" FontWeight="Bold" VerticalAlignment="Center" ToolTip="{DynamicResource Type.SizeTip}" />
+                                    <TextBox Grid.Column="1" Text="{Binding TextSizeText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="0.5" />
+                                    <TextBlock Grid.Column="3" Text="⇕A" VerticalAlignment="Center" ToolTip="{DynamicResource Type.LeadingTip}" />
+                                    <TextBox Grid.Column="4" Text="{Binding TextLeadingText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="0" />
+                                    <TextBlock Grid.Row="1" Text="↕T" VerticalAlignment="Center" ToolTip="{DynamicResource Type.VScaleTip}" />
+                                    <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding TextVScaleText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="1" />
+                                    <TextBlock Grid.Row="1" Grid.Column="3" Text="↔T" VerticalAlignment="Center" ToolTip="{DynamicResource Type.HScaleTip}" />
+                                    <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding TextHScaleText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" svc:NumberWheel.Min="1" />
+                                    <TextBlock Grid.Row="2" Text="Aª" VerticalAlignment="Center" ToolTip="{DynamicResource Type.BaselineTip}" />
+                                    <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TextBaselineText, UpdateSourceTrigger=LostFocus}" KeyDown="OnTextFieldKey" Margin="0,0,0,6" svc:NumberWheel.Step="1" />
+                                    <TextBlock Grid.Row="2" Grid.Column="3" Text="VA" VerticalAlignment="Center" Opacity="0.45" ToolTip="{DynamicResource Type.SoonTracking}" />
+                                    <TextBox Grid.Row="2" Grid.Column="4" Text="0" IsEnabled="False" Margin="0,0,0,6" ToolTip="{DynamicResource Type.SoonTracking}" />
+                                </Grid>
+                                <!-- the forms of the letters -->
+                                <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextCaps, Mode=OneWay}" Command="{Binding ToggleCapsCommand}" ToolTip="{DynamicResource Type.Caps}">
+                                        <TextBlock Text="TT" FontWeight="SemiBold" />
+                                    </ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSmallCaps}"><TextBlock Text="Tт" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSuper}"><TextBlock Text="T¹" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsEnabled="False" ToolTip="{DynamicResource Type.SoonSub}"><TextBlock Text="T₁" FontWeight="SemiBold" /></ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextUnderline, Mode=OneWay}" Command="{Binding ToggleUnderlineCommand}" ToolTip="{DynamicResource Type.Underline}">
+                                        <TextBlock Text="T" FontWeight="SemiBold" TextDecorations="Underline" />
+                                    </ToggleButton>
+                                    <ToggleButton Style="{StaticResource AlignToggle}" IsChecked="{Binding TextStrike, Mode=OneWay}" Command="{Binding ToggleStrikeCommand}" ToolTip="{DynamicResource Type.Strike}">
+                                        <TextBlock Text="T" FontWeight="SemiBold" TextDecorations="Strikethrough" />
+                                    </ToggleButton>
+                                </StackPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock Text="{DynamicResource Type.Language}" Width="64" VerticalAlignment="Center" />
+                                    <ComboBox ItemsSource="{Binding TextLangItems, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TextLang}" />
+                                </DockPanel>
+                                <DockPanel>
+                                    <TextBlock Text="{DynamicResource Type.Digits}" Width="64" VerticalAlignment="Center" />
+                                    <ComboBox ItemsSource="{Binding TextDigitItems, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding TextDigits}" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                    <Button x:Name="CharacterButton" Style="{StaticResource RailButton}" Width="30" Height="30" Click="OnCharacterPanel" ToolTip="{DynamicResource Panels.Character}">
                         <!-- A| -->
                         <Grid Width="18" Height="16">
                             <TextBlock Text="A" FontSize="14" FontWeight="SemiBold" FontFamily="Segoe UI" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"

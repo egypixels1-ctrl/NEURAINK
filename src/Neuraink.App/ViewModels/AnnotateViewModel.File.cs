@@ -12,12 +12,13 @@ public sealed partial class AnnotateViewModel
 {
     /// <summary>The drawings shown (hidden ones are not written, like hidden layers in Illustrator), each as its own shape with its opacity.</summary>
     private List<DocumentFiles.Shape> ShownShapes() =>
-        DrawOrder().Where(s => s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
-                   .Select(s => IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
+        DrawOrder().Where(s => (s.Stroke is { Count: > 0 } && s.Brush != null || IsText(s)) && !IsHidden(s))
+                   .Select(s => IsDesign || IsText(s) ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1))).ToList();
 
     /// <summary>Design Mode: a drawing with its own fill and stroke (the training never sees these colours).</summary>
     private DocumentFiles.Shape DesignShape(Segment s) =>
-        new(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1) * Math.Clamp(s.Brush?.Opacity ?? 1, 0.05, 1), FillOf(s), StrokeOf(s), StrokePxOf(s), FillOf(s) == null);
+        new(s.TextObj is { } t ? TextLayout.Outline(t) : StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1) * Math.Clamp(s.Brush?.Opacity ?? 1, 0.05, 1),
+            FillOf(s), StrokeOf(s), StrokePxOf(s), FillOf(s) == null);
 
     /// <summary>
     /// File ▸ Export with something picked (Ctrl+A …): only the picked drawings, each in the colour of its letter as it shows on
@@ -28,8 +29,8 @@ public sealed partial class AnnotateViewModel
         var picked = new HashSet<Segment>();
         if (IsSelectMode) picked.UnionWith(Selection);
         else if (SelectedStroke is { } s1) picked.Add(s1);
-        return DrawOrder().Where(s => picked.Contains(s) && s.Stroke is { Count: > 0 } && s.Brush != null && !IsHidden(s))
-                          .Select(s => IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
+        return DrawOrder().Where(s => picked.Contains(s) && (s.Stroke is { Count: > 0 } && s.Brush != null || IsText(s)) && !IsHidden(s))
+                          .Select(s => IsDesign || IsText(s) ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
     }
 
     /// <summary>The pictures shown, for the PDF part of a document (a library piece's own picture under them).</summary>

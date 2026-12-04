@@ -99,6 +99,8 @@ public sealed class Segment
     /// <summary>Design Mode: the stroke round the outline (#RRGGBB); null = none; its weight in points.</summary>
     [JsonPropertyName("stroke_color")] public string? StrokeColor { get; set; }
     [JsonPropertyName("stroke_width")] public double? StrokeWidth { get; set; }
+    /// <summary>A text of the Type tools (kind "text"): never training data — shown, saved and exported only.</summary>
+    [JsonPropertyName("text_obj")] public TextData? TextObj { get; set; }
     /// <summary>A closed shape drawn with a Shape tool (rectangle, rounded, ellipse, polygon, star): its curves (<see cref="Fit"/>)
     /// close on themselves and the inside is filled, instead of the nib running along them. Null for a brush stroke.</summary>
     [JsonPropertyName("shape")] public string? Shape { get; set; }
@@ -233,4 +235,52 @@ public sealed class LayerInfo
     [JsonPropertyName("color")] public string Color { get; set; } = "#4F80FF";
 
     public static readonly string[] Colors = ["#4F80FF", "#FF4F4F", "#4FFF4F", "#4F4FFF", "#FFFF4F", "#FF4FFF", "#4FFFFF", "#808080"];
+}
+
+/// <summary>
+/// A text written with the Type tools: point type (from a click), area type (in a box dragged, or in a closed shape), or
+/// vertical type. Laid out from <see cref="X"/>, <see cref="Y"/> (point: the start of the line — its right end for right-to-left;
+/// area: the box's corner), then moved, scaled and turned by <see cref="Matrix"/>.
+/// </summary>
+public sealed class TextData
+{
+    [JsonPropertyName("content")] public string Content { get; set; } = "";
+    /// <summary>point · area · vertical</summary>
+    [JsonPropertyName("mode")] public string Mode { get; set; } = "point";
+    [JsonPropertyName("rtl")] public bool Rtl { get; set; } = true;
+    [JsonPropertyName("x")] public double X { get; set; }
+    [JsonPropertyName("y")] public double Y { get; set; }
+    /// <summary>Area type: the box's size.</summary>
+    [JsonPropertyName("w")] public double W { get; set; }
+    [JsonPropertyName("h")] public double H { get; set; }
+    /// <summary>m11, m12, m21, m22, dx, dy (null: none).</summary>
+    [JsonPropertyName("matrix")] public double[]? Matrix { get; set; }
+    [JsonPropertyName("style")] public TextStyle Style { get; set; } = new();
+}
+
+/// <summary>The Character / Paragraph settings of a text (Illustrator's).</summary>
+public sealed class TextStyle
+{
+    [JsonPropertyName("font")] public string Font { get; set; } = "Arial";
+    [JsonPropertyName("weight")] public int Weight { get; set; } = 400;
+    [JsonPropertyName("italic")] public bool Italic { get; set; }
+    /// <summary>The size in points.</summary>
+    [JsonPropertyName("size")] public double Size { get; set; } = 24;
+    /// <summary>The distance between lines in points (0: Auto, 120 % of the size).</summary>
+    [JsonPropertyName("leading")] public double Leading { get; set; }
+    [JsonPropertyName("hscale")] public double HScale { get; set; } = 100;
+    [JsonPropertyName("vscale")] public double VScale { get; set; } = 100;
+    /// <summary>Baseline shift in points (up).</summary>
+    [JsonPropertyName("baseline")] public double Baseline { get; set; }
+    [JsonPropertyName("underline")] public bool Underline { get; set; }
+    [JsonPropertyName("strike")] public bool Strike { get; set; }
+    [JsonPropertyName("caps")] public bool AllCaps { get; set; }
+    /// <summary>ar · en · fa · ur · he</summary>
+    [JsonPropertyName("lang")] public string Lang { get; set; } = "ar";
+    /// <summary>arabic (0123) · hindi (٠١٢٣) · persian (۰۱۲۳)</summary>
+    [JsonPropertyName("digits")] public string Digits { get; set; } = "arabic";
+    /// <summary>left · center · right · justify</summary>
+    [JsonPropertyName("align")] public string Align { get; set; } = "right";
+
+    public TextStyle Copy() => (TextStyle)MemberwiseClone();
 }

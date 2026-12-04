@@ -42,7 +42,7 @@ public sealed partial class AnnotateViewModel
         Selection.Clear();
         PictureSelection.Clear();
         SelectedOrder = 0;
-        foreach (var s in Ann.Segments.Where(x => (IsStrokeKind(x) || IsShape(x)) && !IsFrozen(x))) Selection.Add(s);
+        foreach (var s in Ann.Segments.Where(x => (IsStrokeKind(x) || IsShape(x) || IsText(x)) && !IsFrozen(x))) Selection.Add(s);
         foreach (var p in Pictures)
             if (p.Image != null && !p.Data.Hidden && !p.Data.Locked && !IsLayerHidden(p.Data.Layer) && !IsLayerLocked(p.Data.Layer)) PictureSelection.Add(p);
         Redraw?.Invoke();
@@ -210,6 +210,8 @@ public sealed partial class AnnotateViewModel
     {
         SyncColorsFromSelection();
         OnPropertyChanged(nameof(ColorsApply));
+        NotifyTextBar();
+        NotifyTextStyle();
         if (_opacityLive) return;
         var (segs, pics, piece) = OpacityTargets();
         var values = segs.Select(s => s.Opacity ?? 1).Concat(pics.Select(PictureOpacityOf)).ToList();

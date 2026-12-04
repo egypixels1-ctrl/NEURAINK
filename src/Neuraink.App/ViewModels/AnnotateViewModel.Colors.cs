@@ -193,7 +193,8 @@ public sealed partial class AnnotateViewModel
         var list = new List<Segment>();
         if (Item == null) return list;
         // Knowledge Studio: the shapes only (the brush strokes keep the colours of their letters)
-        if (IsSelectMode) list.AddRange(Selection.Where(s => s.Brush != null && s.Stroke is { Count: > 0 } && (IsDesign || s.Shape != null)));
+        if (EditingText is { } et) { list.Add(et); return list; }
+        if (IsSelectMode) list.AddRange(Selection.Where(s => IsText(s) || s.Brush != null && s.Stroke is { Count: > 0 } && (IsDesign || s.Shape != null)));
         else if (SelectedStroke is { } s && (IsDesign || s.Shape != null)) list.Add(s);
         return list;
     }
@@ -275,7 +276,7 @@ public sealed partial class AnnotateViewModel
     [RelayCommand] public void SwapActive() => StrokeActive = !StrokeActive;
 
     /// <summary>A drawing with colours of its own (Design Mode, or a shape coloured in Knowledge Studio).</summary>
-    public bool HasOwnColors(Segment s) => IsDesign || s.Shape != null && (s.Fill != null || s.StrokeColor != null);
+    public bool HasOwnColors(Segment s) => IsDesign || IsText(s) || s.Shape != null && (s.Fill != null || s.StrokeColor != null);
 
     /// <summary>Knowledge Studio: the colour squares are dim while only brush strokes are picked (they keep their letters' colours).</summary>
     public bool ColorsApply => IsDesign || !HasSelection && SelectedStroke == null || ColorTargets().Count > 0;

@@ -26,6 +26,10 @@ public sealed partial class AnnotateViewModel
     partial void OnEditModeChanged(string value)
     {
         EndNudge();
+        // another tool: the text being written is kept
+        if (value != "type" && EditingText != null) CommitText(null);
+        OnPropertyChanged(nameof(IsTypeMode));
+        NotifyTextBar();
         OnPropertyChanged(nameof(IsSelectMode)); OnPropertyChanged(nameof(IsCurvatureMode));
         OnPropertyChanged(nameof(IsDrawPen)); OnPropertyChanged(nameof(IsDrawBrush));
         OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode));
@@ -75,10 +79,17 @@ public sealed partial class AnnotateViewModel
 
 
     private static bool IsShape(Segment s) => s.Brush == null && s.Points.Count >= 3;
+    /// <summary>A text of the Type tools.</summary>
+    public static bool IsText(Segment s) => s.TextObj != null;
 
     /// <summary>The ink of a stroke, or the area of a pen shape.</summary>
     public static Geometry ShapeOf(Segment s)
     {
+        if (s.TextObj is { } t)
+        {
+            var o = TextLayout.Outline(t);
+            return o.IsEmpty() ? new RectangleGeometry(TextLayout.Bounds(t)) : o;
+        }
         if (IsStrokeKind(s)) return StrokeGeometry.ForSegment(s);
         var g = new StreamGeometry();
         using (var c = g.Open())
@@ -93,6 +104,13 @@ public sealed partial class AnnotateViewModel
     /// <summary>What lies under a point: strokes first (on top), the last drawn first.</summary>
     public Segment? HitAny(Point p, double tol)
     {
+        // a text: anywhere in its box (the last written on top)
+        foreach (var t in Ann.Segments.Where(x => IsText(x) && !IsFrozen(x)).Reverse())
+        {
+            var b = TextLayout.Bounds(t.TextObj!);
+            b.Inflate(tol, tol);
+            if (b.Contains(p)) return t;
+        }
         var stroke = HitStroke(p, tol);
         if (stroke != null) return stroke;
         foreach (var s in Ann.Segments.Where(x => IsShape(x) && !IsFrozen(x)).Reverse())
@@ -133,7 +151,7 @@ public sealed partial class AnnotateViewModel
     public void SelectIn(Rect r, bool add)
     {
         if (!add) { Selection.Clear(); PictureSelection.Clear(); }
-        foreach (var s in Ann.Segments.Where(x => (IsStrokeKind(x) || IsShape(x)) && !IsFrozen(x)))
+        foreach (var s in Ann.Segments.Where(x => (IsStrokeKind(x) || IsShape(x) || IsText(x)) && !IsFrozen(x)))
             if (!Selection.Contains(s) && ShapeOf(s).Bounds.IntersectsWith(r)) Selection.Add(s);
         ExpandToGroups();
         foreach (var pic in Pictures)   // a picture only when wholly inside
@@ -228,6 +246,15 @@ public sealed partial class AnnotateViewModel
         dst.Stroke = src.Stroke?.Select(v => Pt(v, 1)).ToList();
         dst.Raw = src.Raw?.Select(v => Pt(v, 1)).ToList();
         dst.Fit = src.Fit?.Select(v => Pt(v, 4)).ToList();
+        // a text keeps its letters: the whole of it goes through the matrix
+        if (src.TextObj is { } txt)
+        {
+            var copy = JsonSerializer.Deserialize<TextData>(JsonSerializer.Serialize(txt))!;
+            var tm = TextLayout.MatrixOf(txt);
+            tm.Append(m);
+            TextLayout.SetMatrix(copy, tm);
+            dst.TextObj = copy;
+        }
         if (src.Brush is { } b)
         {
             var t = b.Copy();
