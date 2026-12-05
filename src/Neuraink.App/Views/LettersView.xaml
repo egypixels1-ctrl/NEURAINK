@@ -130,7 +130,7 @@
                                     </Border>
                                     <Border Style="{StaticResource Pill}" Background="{DynamicResource BrandBrush}" BorderThickness="0"
                                             Visibility="{Binding IsBrush, Converter={StaticResource BoolToVis}}">
-                                        <TextBlock Style="{StaticResource Icon}" Text="&#xEE56;" FontSize="10" Foreground="White" />
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xEE56;" FontSize="10" Foreground="{DynamicResource OnBrandBrush}" />
                                     </Border>
                                 </StackPanel>
                                 <!-- actions on hover: open the piece, delete -->

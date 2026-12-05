@@ -262,7 +262,7 @@
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" FlowDirection="LeftToRight"
                         Visibility="{Binding ShowFrameBar, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="{DynamicResource ToolName.artboard}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
-                <TextBox Text="{Binding FrameName, UpdateSourceTrigger=LostFocus}" Width="130" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" VerticalContentAlignment="Center" />
+                <TextBox Text="{Binding FrameName, UpdateSourceTrigger=LostFocus}" IsEnabled="{Binding CanRenameFrameHere}" Width="130" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" VerticalContentAlignment="Center" />
                 <TextBlock Text="X:" FontSize="12" VerticalAlignment="Center" Margin="12,0,4,0" />
                 <TextBox Text="{Binding FrameX, UpdateSourceTrigger=LostFocus}" Width="66" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="1" VerticalContentAlignment="Center" />
                 <TextBlock Text="Y:" FontSize="12" VerticalAlignment="Center" Margin="8,0,4,0" />
@@ -687,12 +687,39 @@
                             </StackPanel.Style>
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE790;" FontSize="40" HorizontalAlignment="Center" Opacity="0.5" />
                             <TextBlock Text="{DynamicResource Doc.NoneOpen}" FontSize="17" HorizontalAlignment="Center" Margin="0,12,0,0" />
-                            <Button Command="{Binding AskNewDocumentCommand}" Style="{DynamicResource AccentButtonStyle}" Padding="16,7" Margin="0,14,0,0" HorizontalAlignment="Center">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0" />
-                                    <TextBlock Text="{DynamicResource Doc.New}" />
-                                </StackPanel>
-                            </Button>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                                <Button Command="{Binding AskNewDocumentCommand}" Style="{DynamicResource AccentButtonStyle}" Padding="16,7">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="12" Margin="0,0,8,0" />
+                                        <TextBlock Text="{DynamicResource Doc.New}" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Command="{Binding OpenFileHereCommand}" Padding="16,7" Margin="8,0,0,0" ToolTip="Ctrl+O">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Style="{StaticResource Icon}" Text="&#xE8E5;" FontSize="12" Margin="0,0,8,0" />
+                                        <TextBlock Text="{DynamicResource Doc.Open}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <!-- the last documents of Design Mode -->
+                            <TextBlock Text="{DynamicResource Doc.RecentDesign}" Style="{StaticResource Muted}" HorizontalAlignment="Center" Margin="0,26,0,8" />
+                            <ItemsControl ItemsSource="{Binding RecentDesigns}" HorizontalAlignment="Center">
+                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Template="{StaticResource BareButton}" Cursor="Hand" Margin="5" ToolTip="{Binding Tip}"
+                                                Command="{Binding DataContext.OpenRecentDesignCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                            <StackPanel Width="120">
+                                                <Border Height="90" CornerRadius="5" Background="#22808080">
+                                                    <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="6" />
+                                                </Border>
+                                                <TextBlock Text="{Binding Name}" FontSize="11.5" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Ago}" FontSize="10.5" Opacity="0.6" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -1078,19 +1105,34 @@
                             <!-- folded: the brush in use (a click opens the list) -->
                             <Button Command="{Binding ToggleBrushesCommand}" Template="{StaticResource BareButton}" Cursor="Hand" HorizontalContentAlignment="Stretch" FlowDirection="LeftToRight"
                                     Visibility="{Binding BrushesOpen, Converter={StaticResource InverseBoolToVis}}" ToolTip="{DynamicResource Brushes.OpenList}" Margin="0,0,0,10">
-                                <Border Padding="7,5" CornerRadius="5" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" Background="Transparent">
-                                    <DockPanel DataContext="{Binding BrushInUse}">
-                                        <Grid Width="26" Height="22" Margin="0,0,10,0">
-                                            <Border BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" CornerRadius="3" />
-                                            <Ellipse Width="17" Height="{Binding Roundness, Converter={StaticResource NibHeight}, ConverterParameter=17}"
+                                <!-- a card of its own: the brand line on its side, the nib drawn as it is, the name, its size and smoothing, the angle -->
+                                <Border x:Name="BrushNow" CornerRadius="8" BorderThickness="1" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" ClipToBounds="True">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#1A808080" />
+                                            <Style.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#2C808080" /></Trigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Left" Width="3" Background="{DynamicResource BrandBrush}" />
+                                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="10" Margin="6,0,10,0" VerticalAlignment="Center" Opacity="0.7" />
+                                        <Border DockPanel.Dock="Right" CornerRadius="9" Padding="7,1" VerticalAlignment="Center" Background="{DynamicResource BrandSoftBrush}">
+                                            <TextBlock Text="{Binding BrushInUse.AngleText}" FontSize="11.5" FontWeight="SemiBold" />
+                                        </Border>
+                                        <Grid Width="34" Height="34" Margin="10,7,10,7">
+                                            <Ellipse Fill="#24808080" />
+                                            <Ellipse Width="22" Height="{Binding BrushInUse.Roundness, Converter={StaticResource NibHeight}, ConverterParameter=22}"
                                                      Fill="{DynamicResource TextFillColorPrimaryBrush}" RenderTransformOrigin="0.5,0.5">
-                                                <Ellipse.RenderTransform><RotateTransform Angle="{Binding Angle, Converter={StaticResource Negate}}" /></Ellipse.RenderTransform>
+                                                <Ellipse.RenderTransform><RotateTransform Angle="{Binding BrushInUse.Angle, Converter={StaticResource Negate}}" /></Ellipse.RenderTransform>
                                             </Ellipse>
                                         </Grid>
-                                        <TextBlock Text="{Binding AngleText}" FontSize="12" Width="38" VerticalAlignment="Center" Opacity="0.85" />
-                                        <TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding BrushInUse.Name}" FontSize="13.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding BrushInUseInfo}" FontSize="11" Opacity="0.6" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
                                     </DockPanel>
-                                </Border>
                             </Button>
                             <StackPanel Visibility="{Binding BrushesOpen, Converter={StaticResource BoolToVis}}">
                             <ListBox x:Name="BrushListBox" ItemsSource="{Binding BrushList}" MaxHeight="230" FlowDirection="LeftToRight" HorizontalContentAlignment="Stretch"
@@ -1514,17 +1556,8 @@
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Visibility="Collapsed" AllowDrop="True">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
-                                            <DockPanel Height="36" Background="Transparent" MouseLeftButtonDown="OnFrameRowDown" MouseMove="OnFrameRowMove" Drop="OnFrameRowDrop" AllowDrop="True" Margin="0,0,10,0">
-                                                <DockPanel.ContextMenu>
-                                                    <ContextMenu>
-                                                        <MenuItem Header="{DynamicResource Layers.Rename}" Command="{Binding PlacementTarget.Tag.RenameFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
-                                                        <MenuItem Header="{DynamicResource Artboards.Duplicate}" Command="{Binding PlacementTarget.Tag.DuplicateFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
-                                                        <Separator />
-                                                        <MenuItem Header="{DynamicResource Common.Delete}" Command="{Binding PlacementTarget.Tag.DeleteFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
-                                                        <MenuItem Header="{DynamicResource Artboards.DeleteWith}" Command="{Binding PlacementTarget.Tag.DeleteFrameRowWithContentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
-                                                    </ContextMenu>
-                                                </DockPanel.ContextMenu>
-                                                <DockPanel.Tag><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBox}" /></DockPanel.Tag>
+                                            <DockPanel x:Name="FrRow" Height="36" Background="Transparent" MouseLeftButtonDown="OnFrameRowDown" MouseMove="OnFrameRowMove" Drop="OnFrameRowDrop" AllowDrop="True" Margin="0,0,10,0"
+                                                       MouseRightButtonUp="OnFrameRowRight">
                                                 <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DeleteFrameRowCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Common.Delete}">
                                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="11" />
                                                 </Button>
@@ -1541,6 +1574,9 @@
                                             <DataTemplate.Triggers>
                                                 <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                                     <Setter TargetName="FrName" Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                                    <Setter TargetName="FrRow" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>

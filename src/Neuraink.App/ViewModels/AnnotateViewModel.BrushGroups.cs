@@ -14,6 +14,20 @@ public sealed partial class AnnotateViewModel
     private readonly HashSet<BrushTip> _markedBrushes = [];
 
     /// <summary>The brush in use (the one row shown when the list is folded).</summary>
+    /// <summary>Under the name of the brush in use: its size and smoothing.</summary>
+    public string BrushInUseInfo => $"{BrushSize:0} px · {Loc.T("Brush.StreamLine")} {StreamLine:0}%";
+
+    /// <summary>The size, the smoothing or the brush changed: the line under its name follows; a new brush: the card glows once.</summary>
+    protected override void OnPropertyChanged(System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        base.OnPropertyChanged(e);
+        if (e.PropertyName is nameof(BrushSize) or nameof(StreamLine) or nameof(BrushInUse)) base.OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(BrushInUseInfo)));
+        if (e.PropertyName == nameof(BrushInUse) && _main.Settings.BrushIndex != _lastBrushShown) { _lastBrushShown = _main.Settings.BrushIndex; BrushChangedGlow?.Invoke(); }
+    }
+
+    private int _lastBrushShown = -1;
+    public event Action? BrushChangedGlow;
+
     /// <summary>The brush in use (the folded list shows it): the one drawing now, even inside a folded group.</summary>
     public BrushItem? BrushInUse => BrushList.FirstOrDefault(b => b.IsBrush && b.Index == _main.Settings.BrushIndex)
         ?? (_main.Settings.Brushes.Count > 0 ? new BrushItem { Tip = Tip, Index = _main.Settings.BrushIndex } : null);

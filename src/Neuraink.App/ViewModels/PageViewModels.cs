@@ -49,10 +49,10 @@ public sealed partial class DashboardViewModel(MainViewModel main) : ObservableO
         var lib = main.Library;
         DatabaseMissing = !main.Database.Exists;
         LibraryMissing = main.Database.Exists && !lib.Found;
-        Usable = lib.Items.Count.ToString("N0");
+        Usable = lib.Designs.Count.ToString("N0");
         Texts = lib.Items.Select(i => i.Text).Distinct().Count().ToString("N0");
         Segmented = main.Annotations.CountSegmented.ToString("N0");
-        HallOfFame = lib.Items.Count(i => i.Tier.Length > 0).ToString("N0");
+        HallOfFame = lib.Designs.Count(i => i.Tier.Length > 0).ToString("N0");
         var groups = main.Letters.Groups();
         Pieces = groups.Sum(g => g.Count).ToString("N0");
         Coverage.Clear();
@@ -101,7 +101,10 @@ public sealed partial class LibraryTile : ObservableObject
     public bool IsBest => Item.Tier.Length > 0;
     public bool IsArtboard => Item.IsArtboard;
     /// <summary>A piece written on an artboard and saved into the library as a .ai document.</summary>
-    public bool IsAi => Item.IsAi;
+    public bool IsAi => Item.IsAi || HasDrawing;
+    /// <summary>A brush drawing made over it is kept as an .ai copy beside it (one card shows both).</summary>
+    public bool HasDrawing { get; init; }
+    public string AiTip => Loc.T(HasDrawing && !Item.IsAi ? "Lib.AiDrawnTip" : "Lib.AiTip");
     public string Badge => State switch
     {
         "done" => Loc.T("State.Done"),
@@ -179,11 +182,12 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (dir.Length > 0 && lib.Found && !System.IO.Directory.Exists(LibraryFolders.Full(lib.Folder, dir))) { CurrentDir = ""; return; }   // the folder went (in Explorer)
         bool flat = Flat;
         // the artboards not saved into a style yet (handwritten designs) at the top of the style; the rest by folder
-        IEnumerable<LibraryItem> items = lib.Items.Where(i => flat ? i.Dir == dir || dir.Length == 0 || i.Dir.StartsWith(dir + "/", StringComparison.Ordinal) : i.Dir == dir);
+        // a design drawn over with the brush shows once (its .ai copy is its "ai" mark, not a design of its own)
+        IEnumerable<LibraryItem> items = lib.Designs.Where(i => flat ? i.Dir == dir || dir.Length == 0 || i.Dir.StartsWith(dir + "/", StringComparison.Ordinal) : i.Dir == dir);
         if (dir.Length == 0) items = _main.Artboards.All().Where(a => string.IsNullOrEmpty(a.Style) && !a.Design).Select(_main.Artboards.ToItem).Concat(items);
         if (q.Length > 0) items = items.Where(i => i.Text.Contains(q, StringComparison.Ordinal) || i.File.Contains(q, StringComparison.OrdinalIgnoreCase));
         if (SingleWord) items = items.Where(i => i.Words == 1);
-        if (OnlyAi) items = items.Where(i => i.IsAi);
+        if (OnlyAi) items = items.Where(i => i.IsAi || lib.Drawn.Contains(i.Id));
         items = Filter switch
         {
             "todo" => items.Where(i => _main.Annotations.State(i.Id) == ""),
@@ -206,7 +210,7 @@ public sealed partial class LibraryViewModel : ObservableObject
             foreach (var f in LibraryFolders.SubFolders(lib.Folder, dir))
             {
                 var fd = LibraryFolders.Join(dir, f);
-                Folders.Add(new FolderTile { Dir = fd, Count = LibraryFolders.CountIn(lib.Items, fd) });
+                Folders.Add(new FolderTile { Dir = fd, Count = LibraryFolders.CountIn(lib.Designs, fd) });
             }
         HasFolders = Folders.Count > 0;
         Crumbs.Clear();
@@ -214,8 +218,8 @@ public sealed partial class LibraryViewModel : ObservableObject
         var parts = dir.Split('/', StringSplitOptions.RemoveEmptyEntries);
         for (int k = 0; k < parts.Length; k++)
             Crumbs.Add(new CrumbItem { Dir = string.Join("/", parts.Take(k + 1)), Title = parts[k], IsLast = k == parts.Length - 1 });
-        int count = flat ? _matches.Count : LibraryFolders.CountIn(lib.Items, dir) + (dir.Length == 0 ? _matches.Count(i => i.IsArtboard) : 0);
-        if (dir.Length == 0 && !flat) count = lib.Items.Count + _matches.Count(i => i.IsArtboard);
+        int count = flat ? _matches.Count : LibraryFolders.CountIn(lib.Designs, dir) + (dir.Length == 0 ? _matches.Count(i => i.IsArtboard) : 0);
+        if (dir.Length == 0 && !flat) count = lib.Designs.Count + _matches.Count(i => i.IsArtboard);
         CountText = Loc.F(count == 1 ? "Lib.CountOne" : "Lib.Count", count.ToString("N0"));
         IsEmpty = lib.Found && _matches.Count == 0 && Folders.Count == 0;
         Tiles.Clear();
@@ -234,7 +238,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         var lib = _main.Library;
         foreach (var it in page)
         {
-            var tile = new LibraryTile { Item = it, State = _main.Annotations.State(it.SourceId > 0 ? it.SourceId : it.Id) };
+            var tile = new LibraryTile { Item = it, State = _main.Annotations.State(it.SourceId > 0 ? it.SourceId : it.Id), HasDrawing = lib.Drawn.Contains(it.Id) };
             tile.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LibraryTile.IsSelected)) SelectedCount = Tiles.Count(t => t.IsSelected); };
             Tiles.Add(tile);
             var path = lib.FullPath(it.Png);
@@ -342,7 +346,25 @@ public sealed partial class LibraryViewModel : ObservableObject
     {
         var list = tile != null && !tile.IsSelected ? new List<LibraryTile> { tile } : Tiles.Where(t => t.IsSelected).ToList();
         if (list.Count == 0) return;
-        _main.DeletePieces(list.Select(t => t.Item).ToList());
+        _main.DeletePieces(WithDrawings(list.Select(t => t.Item)));
+    }
+
+    /// <summary>The designs and the .ai copies of the brush drawings made over them (they go together).</summary>
+    private List<LibraryItem> WithDrawings(IEnumerable<LibraryItem> items)
+    {
+        var list = items.ToList();
+        var ids = list.Select(i => i.Id).ToHashSet();
+        list.AddRange(_main.Library.Items.Where(i => i.SourceId > 0 && ids.Contains(i.SourceId) && !ids.Contains(i.Id)));
+        return list;
+    }
+
+    /// <summary>The .ai document of a design: its own, or the one of the brush drawing over it.</summary>
+    public string? AiOf(LibraryTile t)
+    {
+        var it = t.Item;
+        if (it.IsAi) return it.PathOf(it.Ai);
+        var copy = _main.Library.Items.FirstOrDefault(i => i.SourceId == it.Id && i.IsAi);
+        return copy?.PathOf(copy.Ai);
     }
 
     /// <summary>Add pieces: a whole folder or some files, to a style folder of Library\ (see MainViewModel.AddToLibrary).</summary>
@@ -374,7 +396,7 @@ public sealed partial class LibraryViewModel : ObservableObject
         if (list.Count == 0) return;
         style ??= _main.NewStyleFolder();
         if (string.IsNullOrWhiteSpace(style)) return;
-        _main.MovePieces(list.Select(t => t.Item).ToList(), style, copy);
+        _main.MovePieces(WithDrawings(list.Select(t => t.Item)), style, copy);
     }
 
     // ---- "Moved 12 pieces to Thuluth · Undo" for a few seconds

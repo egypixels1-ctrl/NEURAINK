@@ -190,6 +190,20 @@ public partial class LibraryView : UserControl
         if (TileOf(sender) is { } t && MainViewModel.Current is { } m) m.OpenAnnotate(t.Item.Id);
     }
 
+    /// <summary>Its .ai document in Illustrator (or the program .ai files open with).</summary>
+    private void OnMenuOpenAi(object sender, RoutedEventArgs e)
+    {
+        if (TileOf(sender) is { } t && Vm?.AiOf(t) is { } ai) Neuraink.App.Services.Shell.Open(ai);
+    }
+
+    /// <summary>Its files in Explorer (the .ai picked when it has one).</summary>
+    private void OnMenuReveal(object sender, RoutedEventArgs e)
+    {
+        if (TileOf(sender) is not { } t || Vm == null) return;
+        var file = Vm.AiOf(t) ?? t.Item.PathOf(t.Item.Png);
+        try { System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{file}\""); } catch { }
+    }
+
     private void OnMenuOpenNewTab(object sender, RoutedEventArgs e) { if (TileOf(sender) is { } t) Vm?.OpenNewTabCommand.Execute(t); }
     private void OnMenuSelect(object sender, RoutedEventArgs e) { if (TileOf(sender) is { } t) t.IsSelected = !t.IsSelected; }
     /// <summary>Move to › / Copy to ›: the style folders of Library\, then "New style folder…".</summary>

@@ -33,6 +33,44 @@ public sealed class NewDocumentWindow : Window
     ];
 
     private static DocPreset P(string name, double w, double h, string unit = "px") => new() { Name = name, Width = w, Height = h, Unit = unit };
+    private static DocPreset Q(string name, double w, double h, string ratio) => new() { Name = name, Width = w, Height = h, Unit = "px", Ratio = ratio };
+
+    /// <summary>The Platforms tab: the sizes each social platform asks for (pixels), with their aspect.</summary>
+    public static readonly (string Name, DocPreset[] Items)[] Platforms =
+    [
+        ("Instagram", new[]
+        {
+            Q("Square Post", 1080, 1080, "1:1"), Q("Portrait Post", 1080, 1350, "4:5"), Q("Full Portrait Post", 1080, 1440, "3:4"), Q("Landscape Post", 1080, 566, "1.91:1"),
+            Q("Story", 1080, 1920, "9:16"), Q("Reel", 1080, 1920, "9:16"), Q("Reel Cover", 1080, 1920, "9:16"), Q("Square Carousel", 1080, 1080, "1:1"),
+            Q("Portrait Carousel", 1080, 1350, "4:5"), Q("Full Portrait Carousel", 1080, 1440, "3:4"), Q("Landscape Carousel", 1080, 566, "1.91:1"),
+            Q("Profile Picture", 320, 320, "1:1"), Q("Highlight Cover", 1080, 1080, "1:1"),
+        }),
+        ("Facebook", new[] { Q("Square Post", 1080, 1080, "1:1"), Q("Landscape Post", 1200, 630, "1.91:1"), Q("Story", 1080, 1920, "9:16"), Q("Cover", 820, 312, "205:78") }),
+        ("Snapchat", new[] { Q("Story", 1080, 1920, "9:16") }),
+        ("X (Twitter)", new[] { Q("Landscape Post", 1600, 900, "16:9"), Q("Square Post", 1080, 1080, "1:1"), Q("Header", 1500, 500, "3:1") }),
+        ("TikTok", new[] { Q("Video", 1080, 1920, "9:16") }),
+        ("YouTube", new[] { Q("Thumbnail", 1280, 720, "16:9"), Q("Channel Banner", 2560, 1440, "16:9"), Q("Shorts", 1080, 1920, "9:16") }),
+        ("LinkedIn", new[] { Q("Square Post", 1200, 1200, "1:1"), Q("Landscape Post", 1200, 627, "1.91:1") }),
+    ];
+
+    /// <summary>A size in a unit, rounded neatly (px whole, mm one decimal, the rest two).</summary>
+    public static string InUnit(double px, string unit) =>
+        (px / PxPer(unit)).ToString(unit switch { "px" => "0", "mm" or "pt" => "0.#", _ => "0.##" }, CultureInfo.InvariantCulture);
+
+    /// <summary>"210 × 297 mm" in the unit chosen.</summary>
+    public static string SizeIn(double wPx, double hPx, string unit) => $"{InUnit(wPx, unit)} × {InUnit(hPx, unit)} {unit}";
+
+    /// <summary>The aspect of a size: 1:√2 for the A sizes, small whole numbers when they are, else "1.91:1".</summary>
+    public static string RatioOf(double w, double h)
+    {
+        if (w <= 0 || h <= 0) return "";
+        double r = w / h;
+        if (Math.Abs(r - 1 / Math.Sqrt(2)) < 0.004) return "1:√2";
+        if (Math.Abs(r - Math.Sqrt(2)) < 0.006) return "√2:1";
+        foreach (var (a, b) in new[] { (1, 1), (4, 5), (3, 4), (2, 3), (9, 16), (5, 4), (4, 3), (3, 2), (16, 9), (3, 1), (1, 3), (5, 7), (7, 5), (17, 22), (22, 17), (17, 28), (28, 17), (11, 17), (17, 11) })
+            if (Math.Abs(r - (double)a / b) < 0.006) return $"{a}:{b}";
+        return r >= 1 ? $"{r:0.##}:1" : $"1:{1 / r:0.##}";
+    }
 
     private readonly MainViewModel _main;
     private readonly WrapPanel _tiles = new();
@@ -40,6 +78,7 @@ public sealed class NewDocumentWindow : Window
     private readonly TextBox _w = new() { Width = 96, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight };
     private readonly TextBox _h = new() { Width = 96, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight };
     private readonly ComboBox _unit = new() { Width = 72, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly ComboBox _platform = new() { Width = 260, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 12), Visibility = Visibility.Collapsed };
     private readonly ComboBox _bg = new();
     private readonly TextBox _count = new() { Width = 96, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight, Text = "1" };
     private readonly ToggleButton _portrait = new(), _landscape = new();
@@ -70,7 +109,7 @@ public sealed class NewDocumentWindow : Window
         // ---- left: the kinds of sizes, and their tiles
         var left = new DockPanel();
         var bar = new WrapPanel { Margin = new Thickness(0, 0, 0, 12) };
-        foreach (var (key, title) in new[] { ("recent", "Doc.Recent"), ("saved", "Doc.Saved"), ("mobile", "Doc.Mobile"), ("web", "Doc.Web"), ("print", "Doc.Print"), ("art", "Doc.Art") })
+        foreach (var (key, title) in new[] { ("recent", "Doc.Recent"), ("saved", "Doc.Saved"), ("platforms", "Doc.Platforms"), ("mobile", "Doc.Mobile"), ("web", "Doc.Web"), ("print", "Doc.Print"), ("art", "Doc.Art") })
         {
             var rb = new RadioButton { Content = Loc.T(title), GroupName = "doccat", Tag = key, Margin = new Thickness(0, 0, 6, 4) };
             rb.SetResourceReference(StyleProperty, "PanelTab");
@@ -80,6 +119,17 @@ public sealed class NewDocumentWindow : Window
         }
         DockPanel.SetDock(bar, Dock.Top);
         left.Children.Add(bar);
+        // Platforms: which one (Instagram first)
+        foreach (var (pn, _) in Platforms) _platform.Items.Add(new ComboBoxItem { Content = pn, Tag = pn });
+        _platform.SelectedItem = _platform.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _main.Settings.DocPlatform) ?? _platform.Items[0];
+        _platform.SelectionChanged += (_, _) =>
+        {
+            _main.Settings.DocPlatform = (_platform.SelectedItem as ComboBoxItem)?.Tag as string ?? "Instagram";
+            _main.SaveSettings();
+            FillTiles();
+        };
+        DockPanel.SetDock(_platform, Dock.Top);
+        left.Children.Add(_platform);
         left.Children.Add(new ScrollViewer { Content = _tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         grid.Children.Add(left);
 
@@ -99,7 +149,9 @@ public sealed class NewDocumentWindow : Window
         details.Children.Add(nameRow);
 
         foreach (var u in Units) _unit.Items.Add(u);
-        _unit.SelectedItem = "px";
+        // the unit last chosen: the sizes of every tile are shown in it
+        _shownUnit = Units.Contains(_main.Settings.DocUnit) ? _main.Settings.DocUnit : "px";
+        _unit.SelectedItem = _shownUnit;
         _unit.SelectionChanged += (_, _) => ChangeUnit(_unit.SelectedItem as string ?? "px");
         details.Children.Add(Label("Doc.Width"));
         var wRow = new StackPanel { Orientation = Orientation.Horizontal, FlowDirection = FlowDirection.LeftToRight, Margin = new Thickness(0, 0, 0, 10) };
@@ -153,9 +205,12 @@ public sealed class NewDocumentWindow : Window
         _name.Text = $"{Loc.T("Doc.Untitled")}-{_main.Artboards.All().Count(a => a.Design) + 1}";
         // the last size made, or A4
         Use(_main.Settings.RecentDocs.FirstOrDefault() ?? Builtin[2].Items[0], keepName: true);
-        (_main.Settings.RecentDocs.Count > 0 ? _cats[0] : _cats[4]).IsChecked = true;
+        (_main.Settings.RecentDocs.Count > 0 ? _cats[0] : _cats.First(c => (string)c.Tag == "print")).IsChecked = true;
         Loaded += (_, _) => { AccentService.Apply(ThemeService.Accent, ThemeService.IsLight); _name.Focus(); _name.SelectAll(); };
     }
+
+    /// <summary>A tab of sizes shown (the screenshot test).</summary>
+    public void ShowTab(string key) { if (_cats.FirstOrDefault(c => (string)c.Tag == key) is { } rb) rb.IsChecked = true; }
 
     private static TextBlock Label(string key) => new() { Text = Loc.T(key), Margin = new Thickness(0, 0, 0, 4), Opacity = 0.85 };
 
@@ -174,11 +229,13 @@ public sealed class NewDocumentWindow : Window
     {
         "recent" => _main.Settings.RecentDocs,
         "saved" => _main.Settings.DocPresets,
+        "platforms" => (Platforms.FirstOrDefault(p => p.Name == _main.Settings.DocPlatform).Items ?? Platforms[0].Items).ToList(),
         _ => Builtin.First(b => b.Key == _cat).Items.ToList(),
     };
 
     private void FillTiles()
     {
+        _platform.Visibility = _cat == "platforms" ? Visibility.Visible : Visibility.Collapsed;
         _tiles.Children.Clear();
         _picked = null;
         var list = Shown();
@@ -202,7 +259,9 @@ public sealed class NewDocumentWindow : Window
         stack.Children.Add(pageBox);
         stack.Children.Add(new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         stack.Children.Add(new TextBlock { Text = SizeText(p), FontSize = 11, Opacity = 0.7, TextAlignment = TextAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
-        var tile = new Border { Width = 132, Height = 130, Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand, Child = stack, Tag = p };
+        // its aspect, small
+        stack.Children.Add(new TextBlock { Text = p.Ratio ?? RatioOf(p.Width, p.Height), FontSize = 10, Opacity = 0.5, TextAlignment = TextAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
+        var tile = new Border { Width = 132, Height = 142, Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand, Child = stack, Tag = p };
         tile.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         tile.MouseLeftButtonDown += (_, e) =>
@@ -228,15 +287,15 @@ public sealed class NewDocumentWindow : Window
     }
 
     private static string Num(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
-    private static string SizeText(DocPreset p) => $"{Num(p.Width)} × {Num(p.Height)} {p.Unit}";
+    /// <summary>A tile's size in the unit chosen (A4 is 210 × 297 mm, 21 × 29.7 cm or 794 × 1123 px).</summary>
+    private string SizeText(DocPreset p) => SizeIn(p.Width * PxPer(p.Unit), p.Height * PxPer(p.Unit), _shownUnit);
 
     // ---- the details
     private void Use(DocPreset p, bool keepName)
     {
-        _shownUnit = Units.Contains(p.Unit) ? p.Unit : "px";
-        _w.Text = Num(p.Width);
-        _h.Text = Num(p.Height);
-        _unit.SelectedItem = _shownUnit;
+        // the size in the unit chosen (the tiles show it so)
+        _w.Text = InUnit(p.Width * PxPer(p.Unit), _shownUnit);
+        _h.Text = InUnit(p.Height * PxPer(p.Unit), _shownUnit);
         if (!keepName) _name.Text = p.Name;
         UpdateOrientation();
     }
@@ -252,6 +311,10 @@ public sealed class NewDocumentWindow : Window
         _shownUnit = unit;
         if (w > 0) _w.Text = Num(Math.Round(w * k, unit == "px" ? 0 : 2));
         if (h > 0) _h.Text = Num(Math.Round(h * k, unit == "px" ? 0 : 2));
+        _main.Settings.DocUnit = unit;
+        ViewModels.HomeViewModel.Unit = unit;
+        _main.SaveSettings();
+        FillTiles();
     }
 
     private void Orient(bool portrait)

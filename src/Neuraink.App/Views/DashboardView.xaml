@@ -58,8 +58,8 @@
                         </LinearGradientBrush>
                     </Border.Background>
                     <StackPanel>
-                        <TextBlock Text="{DynamicResource Dash.Usable}" Foreground="#E6FFFFFF" />
-                        <TextBlock Text="{Binding Usable}" Style="{StaticResource StatValue}" Foreground="White" />
+                        <TextBlock Text="{DynamicResource Dash.Usable}" Foreground="{DynamicResource TextOnAccentFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding Usable}" Style="{StaticResource StatValue}" Foreground="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Card}" Margin="6">
@@ -134,7 +134,7 @@
                                             <Ellipse x:Name="Dot" Stroke="{DynamicResource ControlStrokeColorDefaultBrush}" StrokeThickness="1.5" />
                                             <TextBlock x:Name="Num" Text="{Binding Number}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock x:Name="Tick" Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="12" Foreground="White"
+                                            <TextBlock x:Name="Tick" Style="{StaticResource Icon}" Text="&#xE73E;" FontSize="12" Foreground="{DynamicResource OnBrandBrush}"
                                                        HorizontalAlignment="Center" Visibility="Collapsed" />
                                         </Grid>
                                         <StackPanel>

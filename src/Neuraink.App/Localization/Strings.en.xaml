@@ -650,4 +650,15 @@
     <sys:String x:Key="Png.AreaCurrent">The artboard in front</sys:String>
     <sys:String x:Key="Artboards.LabelTip">Click: the artboard in front · drag: move it with what is on it · double click: rename</sys:String>
     <sys:String x:Key="Doc.Artboards">Number of artboards</sys:String>
+    <sys:String x:Key="Artboards.LayerClosed">The artboard's layer is hidden or locked — pasted into the current layer</sys:String>
+    <sys:String x:Key="Artboards.Picked">{0} artboards</sys:String>
+    <sys:String x:Key="Artboards.CopyTip">Alt + drag: a copy</sys:String>
+    <sys:String x:Key="Artboards.SendToKs">Send to Knowledge Studio</sys:String>
+    <sys:String x:Key="Artboards.SentToKs">Sent to Knowledge Studio: {0}</sys:String>
+    <sys:String x:Key="Home.Artboards">{0} artboards</sys:String>
+    <sys:String x:Key="Doc.Open">Open…</sys:String>
+    <sys:String x:Key="Doc.RecentDesign">Recent in Design Mode</sys:String>
+    <sys:String x:Key="Lib.OpenAi">Open the .ai in Illustrator</sys:String>
+    <sys:String x:Key="Lib.AiDrawnTip">Your brush writing over it is kept as an Illustrator file (.ai) — right click: open it</sys:String>
+    <sys:String x:Key="Doc.Platforms">Platforms</sys:String>
 </ResourceDictionary>

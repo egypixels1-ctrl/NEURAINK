@@ -103,6 +103,8 @@ public sealed partial class DocTab : ObservableObject
     [ObservableProperty] private string _fileInfo = "";
     /// <summary>The .ai document this tab was saved to or opened from (Ctrl+S writes it again).</summary>
     public string? DocumentPath { get; set; }
+    /// <summary>A document opened where its work was: the middle of the view to show (once).</summary>
+    public Point? Center { get; set; }
     public double ScrollH { get; set; }
     public double ScrollV { get; set; }
     public string IdText => $"#{Id}";
@@ -257,6 +259,13 @@ public sealed partial class AnnotateViewModel : ObservableObject
     [ObservableProperty] private DocTab? _currentTab;
     /// <summary>Every tab is closed.</summary>
     [ObservableProperty] private bool _noTabs;
+    partial void OnNoTabsChanged(bool value) { if (value && IsDesign) OnPropertyChanged(nameof(RecentDesigns)); }
+
+    /// <summary>Design Mode with no document: the last five of its documents (a click opens one).</summary>
+    public IReadOnlyList<HomeWork> RecentDesigns => IsDesign ? _main.Home.RecentOf("design", 5) : Array.Empty<HomeWork>();
+
+    [RelayCommand] private void OpenRecentDesign(HomeWork? w) => _main.Home.OpenCommand.Execute(w);
+    [RelayCommand] private void OpenFileHere() => _main.FileOpenCommand.Execute(null);
     /// <summary>The view writes its zoom and scroll into the tab before another one comes to the front.</summary>
     public event Action<DocTab>? SavingView;
 
@@ -341,6 +350,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         }
         NoTabs = Tabs.Count == 0;
         SaveTabs();
+        // the last document of Design Mode closed: back to Home (like Illustrator), the document first in its Recent
+        if (IsDesign && Tabs.Count == 0 && _main.CurrentPage == this) _main.GoHomeCommand.Execute(null);
     }
 
     /// <summary>Ctrl+Tab / Ctrl+Shift+Tab.</summary>
@@ -520,7 +531,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (!fresh) Drawing.AddRange(tab.Drawing.Select(d => new PenNode { A = d.A, In = d.In, Out = d.Out }));
         Image = Images.Load(item.PathOf(item.Png));
         _board = item.IsArtboard ? _main.Artboards.Get(item.Id) : null;
-        if (!keep) CurrentFrame = 0;
+        if (!keep) { CurrentFrame = 0; FrameFocus = false; }
         RefreshFrames();
         LoadPictures();
         AdjustReference = false;

@@ -9,9 +9,12 @@ using Neuraink.Core;
 namespace Neuraink.App.ViewModels;
 
 /// <summary>A size of the Home screen's "Start a new file fast" (in pixels at 96 dpi, as the documents are written).</summary>
-public sealed record HomePreset(string TitleKey, string Glyph, int Width, int Height, string SizeText)
+public sealed record HomePreset(string TitleKey, string Glyph, int Width, int Height)
 {
     public string Title => Loc.T(TitleKey);
+    /// <summary>Its size in the unit chosen in File ▸ New Document (px, mm, cm, in, pt), and its aspect.</summary>
+    public string SizeText => Views.NewDocumentWindow.SizeIn(Width, Height, HomeViewModel.Unit);
+    public string RatioText => Views.NewDocumentWindow.RatioOf(Width, Height);
 }
 
 /// <summary>A work of the Home screen's Recent: a document, or a design of Knowledge Studio.</summary>
@@ -28,6 +31,16 @@ public sealed partial class HomeWork : ObservableObject
     public string Ago => HomeViewModel.AgoText(Data.At);
     public string SizeText => Size <= 0 ? "" : Size < 1024 * 1024 ? $"{Size / 1024.0:0} KB" : $"{Size / 1024.0 / 1024.0:0.0} MB";
     [ObservableProperty] private BitmapSource? _thumb;
+
+    /// <summary>A document of several artboards: their pictures (Home turns through them with ‹ ›).</summary>
+    public int Pages { get; init; } = 1;
+    public bool HasPages => Pages > 1;
+    public string PagesText => Loc.F("Home.Artboards", Pages);
+    [ObservableProperty] private int _page;
+    public string PageText => $"{Page + 1} / {Pages}";
+    partial void OnPageChanged(int value) => OnPropertyChanged(nameof(PageText));
+    /// <summary>Over the picture: where it is and when it was changed.</summary>
+    public string Tip => Data.Path != null ? $"{Data.Path}\n{System.IO.File.GetLastWriteTime(Data.Path):yyyy-MM-dd HH:mm}" : Where;
 }
 
 /// <summary>
@@ -38,7 +51,13 @@ public sealed partial class HomeWork : ObservableObject
 public sealed partial class HomeViewModel : ObservableObject
 {
     private readonly MainViewModel _main;
-    public HomeViewModel(MainViewModel main) => _main = main;
+    public HomeViewModel(MainViewModel main) { _main = main; Unit = main.Settings.DocUnit; }
+
+    /// <summary>The unit sizes are shown in (File ▸ New Document's).</summary>
+    public static string Unit { get; set; } = "px";
+
+    /// <summary>The picture of one artboard of a document (Home turns through them).</summary>
+    public static string PagePath(string thumb, int i) => Path.Combine(Path.GetDirectoryName(thumb)!, $"{Path.GetFileNameWithoutExtension(thumb)}-{i}.png");
 
     /// <summary>Where the pictures of the documents are kept (with the settings).</summary>
     public static string ThumbPath(string document)
@@ -144,10 +163,23 @@ public sealed partial class HomeViewModel : ObservableObject
             {
                 if (!File.Exists(r.Path)) return null;
                 var thumb = ThumbPath(r.Path);
+                // its artboards: how many, and the one in front when it was saved
+                int pages = 1, current = 0;
+                try
+                {
+                    var info = Path.ChangeExtension(thumb, ".json");
+                    if (File.Exists(info))
+                    {
+                        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(info));
+                        pages = Math.Max(1, doc.RootElement.GetProperty("count").GetInt32());
+                        current = Math.Clamp(doc.RootElement.GetProperty("current").GetInt32(), 0, pages - 1);
+                    }
+                }
+                catch { }
                 return new HomeWork
                 {
                     Data = r, Name = Path.GetFileName(r.Path), Where = Path.GetDirectoryName(r.Path) ?? "", Size = new FileInfo(r.Path).Length,
-                    PictureFile = File.Exists(thumb) ? thumb : null,
+                    PictureFile = File.Exists(thumb) ? thumb : null, Pages = pages, Page = current,
                 };
             }
             if (_main.GetItem(r.Id) is not { } item) return null;
@@ -167,6 +199,19 @@ public sealed partial class HomeViewModel : ObservableObject
         try { w.Thumb = await Images.LoadAsync(w.PictureFile, 360); } catch { }
     }
 
+    /// <summary>The last works of a studio (the empty page of Design Mode lists them).</summary>
+    public IReadOnlyList<HomeWork> RecentOf(string kind, int count)
+    {
+        var list = new List<HomeWork>();
+        foreach (var r in _main.Settings.RecentWork.Where(r => r.Kind == kind).OrderByDescending(r => r.At))
+        {
+            if (Make(r) is { } w) list.Add(w);
+            if (list.Count >= count) break;
+        }
+        foreach (var w in list) LoadThumb(w);
+        return list;
+    }
+
     /// <summary>"14 hours ago", "3 days ago" … like Illustrator's Recent.</summary>
     public static string AgoText(DateTime at)
     {
@@ -177,6 +222,18 @@ public sealed partial class HomeViewModel : ObservableObject
         if (d.TotalDays < 30) return Loc.F("Home.Days", (int)d.TotalDays);
         if (d.TotalDays < 365) return Loc.F("Home.Months", (int)(d.TotalDays / 30));
         return at.ToString("yyyy-MM-dd");
+    }
+
+    /// <summary>‹ › over a document's picture: its other artboards.</summary>
+    [RelayCommand] private void NextPage(HomeWork? w) => TurnPage(w, 1);
+    [RelayCommand] private void PrevPage(HomeWork? w) => TurnPage(w, -1);
+
+    private static async void TurnPage(HomeWork? w, int step)
+    {
+        if (w is not { HasPages: true, Data.Path: { } path }) return;
+        w.Page = (w.Page + step + w.Pages) % w.Pages;
+        var file = PagePath(ThumbPath(path), w.Page);
+        if (File.Exists(file)) { try { w.Thumb = await Images.LoadAsync(file, 360); } catch { } }
     }
 
     // ------------------------------------------------------------------ actions

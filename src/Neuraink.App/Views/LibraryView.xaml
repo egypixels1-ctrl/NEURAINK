@@ -176,6 +176,9 @@
                                             <MenuItem Header="{DynamicResource Lib.Open}" Click="OnMenuOpen" />
                                             <MenuItem Header="{DynamicResource Lib.OpenNewTab}" Click="OnMenuOpenNewTab" InputGestureText="Ctrl+Click" />
                                             <MenuItem Header="{DynamicResource Lib.Select}" Click="OnMenuSelect" />
+                                            <!-- a design with an .ai document (saved from an artboard, or a brush drawing over it) -->
+                                            <MenuItem Header="{DynamicResource Lib.OpenAi}" Click="OnMenuOpenAi" Visibility="{Binding IsAi, Converter={StaticResource BoolToVis}}" />
+                                            <MenuItem Header="{DynamicResource Home.Reveal}" Click="OnMenuReveal" />
                                             <MenuItem x:Name="MoveMenu" Header="{DynamicResource Lib.MoveTo}" SubmenuOpened="OnStylesMenu" Tag="move">
                                                 <MenuItem Header="…" />
                                             </MenuItem>
@@ -197,7 +200,7 @@
                                                           MinWidth="0" Focusable="False" Cursor="Hand" Visibility="Hidden" ToolTip="{DynamicResource Lib.Select}" />
                                                 <Border Style="{StaticResource Pill}" Margin="8" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource BrandBrush}" BorderThickness="0"
                                                         Visibility="{Binding IsBest, Converter={StaticResource BoolToVis}}">
-                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE735;" FontSize="10" Foreground="White" />
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE735;" FontSize="10" Foreground="{DynamicResource OnBrandBrush}" />
                                                 </Border>
                                             </Grid>
                                             <DockPanel Margin="10,8">
@@ -206,7 +209,7 @@
                                                 </Border>
                                                 <!-- a piece saved from an artboard: its .ai document -->
                                                 <Border DockPanel.Dock="Right" Style="{StaticResource Pill}" Margin="0,0,5,0" BorderBrush="{DynamicResource BrandBrush}"
-                                                        Visibility="{Binding IsAi, Converter={StaticResource BoolToVis}}" ToolTip="{DynamicResource Lib.AiTip}">
+                                                        Visibility="{Binding IsAi, Converter={StaticResource BoolToVis}}" ToolTip="{Binding AiTip}">
                                                     <TextBlock Text="ai" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource BrandBrush}" />
                                                 </Border>
                                                 <TextBlock Text="{Binding Text}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FlowDirection="RightToLeft" HorizontalAlignment="Left" />

@@ -41,7 +41,9 @@ public sealed class BoardFrame
     [JsonPropertyName("y")] public double Y { get; set; }
     [JsonPropertyName("w")] public double W { get; set; }
     [JsonPropertyName("h")] public double H { get; set; }
-    public BoardFrame Copy() => new() { Name = Name, X = X, Y = Y, W = W, H = H };
+    /// <summary>The layer made with it (named after it, the paste and the drawing on it go there); 0: none.</summary>
+    [JsonPropertyName("layer")] public int Layer { get; set; }
+    public BoardFrame Copy() => new() { Name = Name, X = X, Y = Y, W = W, H = H, Layer = Layer };
 }
 
 /// <summary>A reference picture placed on an artboard: where, how big, and its state in the Layers panel.</summary>
@@ -79,6 +81,19 @@ public sealed class NeurainkPackage
     [JsonPropertyName("frames")] public List<BoardFrame>? Frames { get; set; }
     [JsonPropertyName("annotation")] public Annotation? Annotation { get; set; }
     [JsonPropertyName("pictures")] public List<PackagePicture> Pictures { get; set; } = [];
+    /// <summary>Design Mode: where the work was when it was saved (it opens there again).</summary>
+    [JsonPropertyName("view")] public PackageView? View { get; set; }
+}
+
+/// <summary>Where the work was when a Design Mode document was saved: the artboard in front, the zoom, the middle of the view, the layer, the tool.</summary>
+public sealed class PackageView
+{
+    [JsonPropertyName("frame")] public int Frame { get; set; }
+    [JsonPropertyName("zoom")] public double Zoom { get; set; }
+    [JsonPropertyName("cx")] public double CenterX { get; set; }
+    [JsonPropertyName("cy")] public double CenterY { get; set; }
+    [JsonPropertyName("layer")] public int Layer { get; set; }
+    [JsonPropertyName("tool")] public string Tool { get; set; } = "";
 }
 
 public sealed class PackagePicture

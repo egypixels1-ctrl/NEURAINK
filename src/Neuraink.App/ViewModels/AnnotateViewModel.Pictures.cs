@@ -125,6 +125,8 @@ public sealed partial class AnnotateViewModel
     public void DropPictures(IReadOnlyList<string> files, Point at)
     {
         if (_board == null || files.Count == 0) return;
+        // Design Mode: dropped on an artboard, it comes in front (its layer takes them)
+        if (HasFrames && FrameAt(at) is var fi && fi >= 0 && fi != CurrentFrame) CurrentFrame = fi;
         Checkpoint();
         PictureSelection.Clear();
         for (int i = 0; i < files.Count; i++) SetReference(files[i], at + new Vector(40 * i, 40 * i), checkpoint: false, keepPicked: true);

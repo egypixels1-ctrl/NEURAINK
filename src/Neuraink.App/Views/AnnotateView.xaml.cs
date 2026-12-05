@@ -75,7 +75,7 @@ public partial class AnnotateView : UserControl
         {
             _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
             _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
-            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.BrushListOpened -= OnBrushListOpened; _vm.FramesRedraw -= OnFramesRedraw; _vm.FrameAdded -= OnFrameAdded; _vm.TextWillChange -= RememberEditor;
+            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.BrushListOpened -= OnBrushListOpened; _vm.FramesRedraw -= OnFramesRedraw; _vm.BrushChangedGlow -= OnBrushGlow; _vm.FrameAdded -= OnFrameAdded; _vm.TextWillChange -= RememberEditor;
             CommitEditor();
         }
         _vm = vm;
@@ -102,6 +102,8 @@ public partial class AnnotateView : UserControl
             _vm.TextRestyled += StyleEditor;
             _vm.BrushListOpened += OnBrushListOpened;
             _vm.FramesRedraw += OnFramesRedraw;
+            _vm.ViewCenterOf = () => Scroller.ViewportWidth > 0 ? Scroller.TranslatePoint(new Point(Scroller.ViewportWidth / 2, Scroller.ViewportHeight / 2), Overlay) : null;
+            _vm.BrushChangedGlow += OnBrushGlow;
             _vm.FrameAdded += OnFrameAdded;
             _vm.TextWillChange += RememberEditor;
             // the Artboards panel shows this studio's list (the document's artboards in Design Mode)
@@ -183,6 +185,13 @@ public partial class AnnotateView : UserControl
         double vw = Math.Max(100, Scroller.ActualWidth - 70), vh = Math.Max(100, Scroller.ActualHeight - 70);
         _fitZoom = Math.Min(Math.Min(vw / Math.Max(1, box.Width), vh / Math.Max(1, box.Height)), 3);
         SetZoom(t.Zoom);
+        // a document opened where its work was left: that place in the middle
+        if (t.Center is { } c0)
+        {
+            t.Center = null;
+            Dispatcher.BeginInvoke(() => { CenterOn(c0); if (ViewIsLost()) Fit(); }, System.Windows.Threading.DispatcherPriority.Loaded);
+            return;
+        }
         double h = t.ScrollH, v = t.ScrollV;
         Dispatcher.BeginInvoke(() =>
         {
@@ -422,6 +431,18 @@ public partial class AnnotateView : UserControl
     {
         var at = _mouse ?? (Overlay.IsMouseOver ? Mouse.GetPosition(Overlay) : new Point(Overlay.ActualWidth / 2, Overlay.ActualHeight / 2));
         Flash(what, at);
+    }
+
+    /// <summary>Another brush in hand: its card glows once in the brand colour.</summary>
+    private void OnBrushGlow()
+    {
+        if (BrushNow == null) return;
+        var c = Accent;
+        var b = new SolidColorBrush(Color.FromArgb(0x70, c.R, c.G, c.B));
+        BrushNow.BorderBrush = b;
+        var fade = new System.Windows.Media.Animation.ColorAnimation(Color.FromArgb(0, c.R, c.G, c.B), TimeSpan.FromMilliseconds(900)) { BeginTime = TimeSpan.FromMilliseconds(250) };
+        fade.Completed += (_, _) => BrushNow.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        b.BeginAnimation(SolidColorBrush.ColorProperty, fade);
     }
 
     /// <summary>The Brushes list opened: scrolled to the brush in use.</summary>
@@ -771,6 +792,12 @@ public partial class AnnotateView : UserControl
         arrange.Items.Add(new Separator());
         arrange.Items.Add(Item("Menu.SendToLayer", "", _vm.CanSendToCurrentLayer, () => _vm.SendToCurrentLayer()));
         menu.Items.Add(arrange);
+        // inside an artboard: send it (a copy) to Knowledge Studio
+        if (_vm.HasFrames && _vm.FrameAt(at) is var fi && fi >= 0)
+        {
+            menu.Items.Add(new Separator());
+            menu.Items.Add(Item("Artboards.SendToKs", "", true, () => { if (!_vm.IsFramePicked(fi)) _vm.PickFrame(fi, false, false); _vm.SendFramesToKnowledge(); }));
+        }
         menu.IsOpen = true;
     }
 
@@ -1365,6 +1392,8 @@ public partial class AnnotateView : UserControl
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool arrow = key is Key.Left or Key.Right or Key.Up or Key.Down;
         if (key == Key.Escape && CancelFrameOp()) { e.Handled = true; return; }
+        // artboards in hand (the Artboard tool, or one taken by its name): arrows, Delete, Ctrl+A / C / V, Esc
+        if (Keyboard.FocusedElement is not TextBox && FrameKey(key, (Keyboard.Modifiers & ModifierKeys.Control) != 0, (Keyboard.Modifiers & ModifierKeys.Shift) != 0)) { e.Handled = true; return; }
         // Shift (or Alt) pressed while drawing: the stroke turns straight at once, without waiting for the mouse
         if (_stroking && key is Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) { RestraightenAfterKey(); e.Handled = key is Key.LeftAlt or Key.RightAlt; return; }
         // a shape being dragged: ↑ ↓ more or fewer sides / points (larger / smaller corners), ← → square / round corners
@@ -2166,11 +2195,22 @@ public partial class AnnotateView : UserControl
     {
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not FrameRow r) return;
         if (e.ClickCount == 2) { _vm.RenameFrame(r.Index); e.Handled = true; return; }
-        _vm.CurrentFrame = r.Index;
+        // like files in Windows: Ctrl one more, Shift a run
+        var mods = Keyboard.Modifiers;
+        _vm.PickFrame(r.Index, (mods & ModifierKeys.Control) != 0, (mods & ModifierKeys.Shift) != 0);
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) { e.Handled = true; return; }
         var rect = _vm.FrameRects()[r.Index];
         CenterOn(new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
         _frameRowDown = e.GetPosition(FramesList);
         _frameRowDrag = r;
+    }
+
+    private void OnFrameRowRight(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.DataContext is not FrameRow r) return;
+        if (!_vm.IsFramePicked(r.Index)) _vm.PickFrame(r.Index, false, false);
+        ShowFrameMenu(r.Index);
+        e.Handled = true;
     }
 
     private void OnFrameRowMove(object sender, MouseEventArgs e)

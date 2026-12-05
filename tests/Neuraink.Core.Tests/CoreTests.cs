@@ -612,6 +612,28 @@ public class LibraryAiTests
     }
 
     [Fact]
+    public void BrushDrawingCopyIsNotADesignOfItsOwn()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "neuraink-drawn-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "report.csv"),
+                "id,file,status,text,clean_png,svg,thumb,ai,source\n" +
+                "1,egypt.png,clean,مصر,egypt.png,,egypt.png,,\n" +
+                "2,egypt (2).ai,clean,مصر,egypt (2).png,,egypt (2).png,egypt (2).ai,1\n" +
+                "3,lone.ai,clean,وحيد,lone.png,,lone.png,lone.ai,99\n");
+            var lib = new Library(dir);
+            Assert.Equal(3, lib.Items.Count);
+            // the copy of a drawing over design 1 is shown as design 1's "ai" mark; one whose design is gone shows on its own
+            Assert.Equal(new[] { 1, 3 }, lib.Designs.Select(i => i.Id).ToArray());
+            Assert.Contains(1, lib.Drawn);
+            Assert.DoesNotContain(3, lib.Drawn);
+        }
+        finally { try { Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
     public void TextRunsSplitMergeAndFollowTyping()
     {
         var t = new TextData { Content = "محمد سمير", Style = new TextStyle { Size = 24 } };

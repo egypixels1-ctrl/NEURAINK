@@ -111,6 +111,8 @@ public static class AccentService
         var brand = light ? c : Mix(c, Colors.White, 0.1);
         res["BrandBrush"] = Brush(brand);
         res["BrandSoftBrush"] = Brush(brand, 0.16);
+        // text and marks on the brand colour: black on a light accent, white on a dark one
+        res["OnBrandBrush"] = Brush(Luminance(brand) > 0.55 ? Colors.Black : Colors.White);
     }
 
     private static SolidColorBrush Brush(Color c, double opacity = 1)

@@ -5,6 +5,8 @@
     <UserControl.Resources>
         <Style x:Key="SideButton" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
+            <!-- the theme's own text colour (light on the dark themes, dark on the light ones) -->
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -21,6 +23,8 @@
         </Style>
         <Style x:Key="Tile" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
+            <!-- the theme's own text colour (light on the dark themes, dark on the light ones) -->
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -37,6 +41,8 @@
         </Style>
         <Style x:Key="ViewToggle" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
+            <!-- the theme's own text colour (light on the dark themes, dark on the light ones) -->
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Focusable" Value="False" />
             <Setter Property="Width" Value="32" />
             <Setter Property="Height" Value="30" />
@@ -103,6 +109,7 @@
                                             <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="46" HorizontalAlignment="Center" Margin="0,4,0,12" Opacity="0.9" />
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding SizeText}" Style="{StaticResource Muted}" HorizontalAlignment="Center" FlowDirection="LeftToRight" />
+                                            <TextBlock Text="{Binding RatioText}" FontSize="10.5" Opacity="0.5" HorizontalAlignment="Center" FlowDirection="LeftToRight" />
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
@@ -201,21 +208,49 @@
                     <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource Tile}" Width="232" Margin="0,0,10,10" Click="OnWorkClick" Tag="{Binding}" ContextMenu="{StaticResource WorkMenu}" ToolTip="{Binding Where}">
+                            <Button x:Name="WorkTile" Style="{StaticResource Tile}" Width="232" Margin="0,0,10,10" Click="OnWorkClick" Tag="{Binding}" ContextMenu="{StaticResource WorkMenu}" ToolTip="{Binding Tip}">
                                 <StackPanel>
                                     <Border Height="200" CornerRadius="6" Background="#22808080" Margin="0,0,0,10">
                                         <Grid>
                                             <Image Source="{Binding Thumb}" Stretch="Uniform" Margin="10" RenderOptions.BitmapScalingMode="HighQuality" />
-                                            <!-- the studio it opens in -->
-                                            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" CornerRadius="4" Padding="6,2" Background="#C0202024">
-                                                <TextBlock Text="{Binding KindText}" FontSize="10.5" Foreground="White" />
-                                            </Border>
+                                            <!-- the studio it opens in, and how many artboards it has -->
+                                            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Orientation="Horizontal">
+                                                <Border CornerRadius="4" Padding="6,2" Background="#C0202024">
+                                                    <TextBlock Text="{Binding KindText}" FontSize="10.5" Foreground="White" />
+                                                </Border>
+                                                <Border CornerRadius="4" Padding="6,2" Margin="4,0,0,0" Background="#C0202024" Visibility="{Binding HasPages, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="{Binding PagesText}" FontSize="10.5" Foreground="White" />
+                                                </Border>
+                                            </StackPanel>
+                                            <!-- ‹ › over the picture: its other artboards (shown while the mouse is over it) -->
+                                            <Grid x:Name="Pager" Visibility="Collapsed">
+                                                <Button HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0" Width="26" Height="26" Padding="0" Cursor="Hand"
+                                                        Command="{Binding DataContext.PrevPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE76B;" FontSize="11" />
+                                                </Button>
+                                                <Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" Width="26" Height="26" Padding="0" Cursor="Hand"
+                                                        Command="{Binding DataContext.NextPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="11" />
+                                                </Button>
+                                                <Border HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,6" CornerRadius="8" Padding="7,1" Background="#C0202024">
+                                                    <TextBlock Text="{Binding PageText}" FontSize="10.5" Foreground="White" FlowDirection="LeftToRight" />
+                                                </Border>
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Ago}" Style="{StaticResource Muted}" />
                                 </StackPanel>
                             </Button>
+                            <DataTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsMouseOver, ElementName=WorkTile}" Value="True" />
+                                        <Condition Binding="{Binding HasPages}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Pager" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -224,7 +259,7 @@
                 <ItemsControl ItemsSource="{Binding Works}" Visibility="{Binding IsList, Converter={StaticResource BoolToVis}}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Button Style="{StaticResource Tile}" Click="OnWorkClick" Tag="{Binding}" ContextMenu="{StaticResource WorkMenu}" HorizontalContentAlignment="Stretch">
+                            <Button Style="{StaticResource Tile}" Click="OnWorkClick" Tag="{Binding}" ContextMenu="{StaticResource WorkMenu}" HorizontalContentAlignment="Stretch" ToolTip="{Binding Tip}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="56" />

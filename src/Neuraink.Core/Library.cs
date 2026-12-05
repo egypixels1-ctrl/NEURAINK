@@ -44,6 +44,15 @@ public sealed class Library
     public IReadOnlyList<LibraryItem> Items { get; }
     public bool Found { get; }
 
+    /// <summary>
+    /// The designs as one sees them: an .ai copy of a brush drawing made over another design is not a design of its own (that
+    /// design shows its "ai" mark instead), unless the design it was drawn over is gone.
+    /// </summary>
+    public IReadOnlyList<LibraryItem> Designs { get; }
+
+    /// <summary>The designs that have a brush drawing over them kept as an .ai copy beside them.</summary>
+    public IReadOnlySet<int> Drawn { get; }
+
     private readonly Dictionary<int, LibraryItem> _byId;
 
     /// <summary>Designs whose picture is not on the disk (in the Recycle Bin, moved away) are left out (set by the program; tests read every row).</summary>
@@ -66,6 +75,8 @@ public sealed class Library
         foreach (var i in items) i.Freq = freq[i.Text];
         Items = items;
         _byId = items.GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.First());
+        Drawn = items.Where(i => i.SourceId > 0 && _byId.ContainsKey(i.SourceId)).Select(i => i.SourceId).ToHashSet();
+        Designs = items.Where(i => !(i.SourceId > 0 && _byId.ContainsKey(i.SourceId))).ToList();
     }
 
     public LibraryItem? Get(int id) => _byId.GetValueOrDefault(id);

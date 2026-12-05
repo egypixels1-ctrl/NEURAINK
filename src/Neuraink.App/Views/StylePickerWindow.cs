@@ -73,7 +73,7 @@ public sealed class StylePickerWindow : Window
         var stack = new StackPanel();
         stack.Children.Add(paper);
         stack.Children.Add(new TextBlock { Text = MainViewModel.StyleDisplay(style), FontSize = 14, FontWeight = FontWeights.SemiBold, Margin = new Thickness(2, 8, 2, 0), TextTrimming = TextTrimming.CharacterEllipsis });
-        stack.Children.Add(new TextBlock { Text = Loc.F("Style.Count", (lib?.Items.Count ?? 0).ToString("N0")), FontSize = 11.5, Opacity = 0.65, Margin = new Thickness(2, 1, 2, 0) });
+        stack.Children.Add(new TextBlock { Text = Loc.F("Style.Count", (lib?.Designs.Count ?? 0).ToString("N0")), FontSize = 11.5, Opacity = 0.65, Margin = new Thickness(2, 1, 2, 0) });
         var card = Card(stack);
         card.MouseLeftButtonDown += (_, e) => { Pick(style); if (e.ClickCount >= 2 && _picked != null) DialogResult = true; };
         _cards.Children.Add(card);

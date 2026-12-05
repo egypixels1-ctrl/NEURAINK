@@ -646,20 +646,45 @@ public partial class App : Application
                     Check(vm.Nav.All(n => n.Key != "Nav.Dashboard") && vm.LibrarySections.FirstOrDefault()?.Key == "dashboard", "home: the Dashboard is not the Library's first page");
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "home-charcoal":
+            case "home-light":
+                // Home on another theme, with a light accent (the text and marks must still read): Charcoal / Light
+                ThemeService.Apply(arg == "home-light" ? AppTheme.Light : AppTheme.Charcoal);
+                ThemeService.ApplyAccent("#E6E6E6");
+                Dispatcher.BeginInvoke(() =>
+                {
+                    foreach (var it in vm.Library.Items.Take(3).Reverse()) vm.RememberPiece(it.Id);
+                    vm.GoHomeCommand.Execute(null);
+                    vm.Home.Refresh();
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "new-document-platforms":
+                // File ▸ New Document: the Platforms tab (Instagram), the sizes in cm
+                Dispatcher.BeginInvoke(() =>
+                {
+                    vm.Settings.DocUnit = "cm";
+                    vm.Settings.DocPlatform = "Instagram";
+                    var w = new Views.NewDocumentWindow(vm) { Owner = window };
+                    w.Show();
+                    w.ShowTab("platforms");
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "dashboard":
                 vm.Go(vm.Dashboard);
                 Dispatcher.BeginInvoke(() => Check(vm.CurrentPage == vm.Dashboard && vm.SelectedNav?.Key == "Nav.Library", "dashboard: not shown as a page of the Library"), DispatcherPriority.ContextIdle);
                 break;
             case "artboards":
-                // Design Mode: a document of two artboards (a layer each), one more added below, one copied with what is on it;
-                // a picture pasted from Windows' clipboard; Arrange; Shift-click in the Layers panel; a straight stroke with Shift
+                // Design Mode: two artboards (a layer each, named after them, the oldest on top); + beside the first puts one between
+                // (the other moves along and becomes "… copy"); one below; a copy with what is on it; two picked and nudged; a text
+                // copied with Alt + drag; a name Alt-dragged (the mouse's way); a picture pasted into the artboard in front and its
+                // layer; Arrange; Shift-click in the Layers panel; a straight stroke with Shift; the .ai keeps it all, and where it was
                 Dispatcher.BeginInvoke(() =>
                 {
                     var d = vm.Design;
                     vm.Go(d);
                     d.NewDocument("Boards", 800, 560, "white", 2);
                     Check(d.Frames.Count == 2 && d.Ann.Layers.Count == 2, $"artboards: a new document of 2 artboards has {d.Frames.Count} artboards and {d.Ann.Layers.Count} layers");
-                    Check(d.Frames[1].X >= 800 + AnnotateViewModel.FrameGap - 1 && d.Frames[1].Y == 0, "artboards: the second artboard is not beside the first");
+                    Check(d.Ann.Layers[0].Name == d.Frames[0].Name && d.Ann.Layers[1].Name == d.Frames[1].Name, $"artboards: the layers are '{d.Ann.Layers[0].Name}', '{d.Ann.Layers[1].Name}', not the artboards' names in order");
                     d.CurrentFrame = 0;
                     d.DefaultColors();
                     d.SetColor("#C00000", stroke: false);
@@ -668,19 +693,36 @@ public partial class App : Application
                     d.SetColor("#1F4E79", stroke: false);
                     d.UseShape(ShapeBuilder.Ellipse);
                     d.AddShape(ShapeBuilder.Ellipse, d.ShapeFit(ShapeBuilder.Ellipse, new Point(250, 200), new Point(600, 450), false, false));
+                    Check(d.Ann.Segments.All(x => x.Layer == d.Frames[0].Layer), "artboards: what is drawn on Artboard 1 is not in its layer");
+                    var second = d.Frames[1].Name;
+                    d.CurrentFrame = 0;
+                    d.AddFrame("right");
+                    Check(d.Frames.Count == 3 && d.Frames[1].Name == second && d.Frames[1].X == 800 + AnnotateViewModel.FrameGap && d.Frames[2].Name == second + " copy" && d.Frames[2].X > d.Frames[1].X,
+                        $"artboards: + beside Artboard 1 gave {string.Join(", ", d.Frames.Select(f => $"{f.Name}@{f.X}"))}");
                     d.AddFrame("down");
-                    Check(d.Frames.Count == 3 && d.Frames[2].Y >= 560 + AnnotateViewModel.FrameGap - 1, "artboards: + below did not add an artboard under the first");
+                    Check(d.Frames.Count == 4 && d.Frames.Any(f => f.Y >= 560 + AnnotateViewModel.FrameGap - 1), "artboards: + below did not add an artboard under");
                     int before = d.Ann.Segments.Count;
                     d.CopyFrame(0, new Vector(0, -(560 + AnnotateViewModel.FrameGap)), withContent: true);
-                    Check(d.Frames.Count == 4 && d.Ann.Segments.Count == before + 2 && d.Ann.Layers.Count == 4, "artboards: Alt-drag copy did not copy the artboard with its two shapes and a layer");
-                    // Arrange: the red rectangle sent to the front of its layer
-                    var red = d.Ann.Segments.First(x => x.Fill == "#C00000" && x.Layer == d.Ann.Layers.Last().Id);
+                    var copy = d.Frames[^1];
+                    Check(d.Frames.Count == 5 && d.Ann.Segments.Count == before + 2 && d.Ann.Layers.Count == 5 && d.Ann.Segments.Count(x => x.Layer == copy.Layer) == 2,
+                        "artboards: the copy of Artboard 1 is not there with its two shapes in a layer of its own");
+                    // two picked (Ctrl), nudged together with what is on them
+                    d.PickFrame(0, false, false);
+                    d.PickFrame(1, true, false);
+                    double x0 = d.Frames[0].X, x1 = d.Frames[1].X;
+                    d.NudgeFrames(new Vector(10, 0));
+                    Check(d.PickedFrameCount == 2 && d.Frames[0].X == x0 + 10 && d.Frames[1].X == x1 + 10, "artboards: two picked artboards were not nudged together");
+                    d.NudgeFrames(new Vector(-10, 0));
+                    d.CurrentFrame = 0;
+                    d.PickOnlyCurrentFrame();
+                    // Arrange: the red rectangle of the copy to the front of its layer
+                    var red = d.Ann.Segments.First(x => x.Fill == "#C00000" && x.Layer == copy.Layer);
                     d.UseSelect();
                     d.ClearSelection();
                     d.Selection.Add(red);
                     d.Arrange("front");
-                    var layer1 = d.Ann.Segments.Where(x => x.Layer == red.Layer).ToList();
-                    Check(layer1.Count >= 2 && layer1[^1] == red, "artboards: Bring to Front did not bring the rectangle to the front of its layer");
+                    var inLayer = d.Ann.Segments.Where(x => x.Layer == red.Layer).ToList();
+                    Check(inLayer.Count >= 2 && inLayer[^1] == red, "artboards: Bring to Front did not bring the rectangle to the front of its layer");
                     // Shift-click in the Layers panel: a run of rows picked
                     d.ClearSelection();
                     var items = d.LayerRows.Where(r => r.Kind == "item").ToList();
@@ -690,14 +732,32 @@ public partial class App : Application
                         d.ClickRow(items[2], shift: true, ctrl: false);
                         Check(d.Selection.Count == 3, $"artboards: Shift-click in the Layers panel picked {d.Selection.Count} instead of 3");
                     }
-                    // a picture copied in Windows, pasted (Ctrl+V)
+                    // a text copied with Alt + drag: the copy is picked (it is what the drag moves)
+                    d.UseType("rtl");
+                    d.BeginTextAt(new Point(700, 480), null, 1);
+                    d.CommitText("سلام");
+                    var text = d.Ann.Segments.LastOrDefault(x => x.TextObj != null);
+                    if (text != null)
+                    {
+                        d.UseSelect();
+                        d.ClearSelection();
+                        d.Selection.Add(text);
+                        d.DuplicateSelection();
+                        Check(d.Selection.Count == 1 && d.Selection[0] != text && d.Selection[0].TextObj?.Content == "سلام", "artboards: Alt + drag did not pick the copy of the text");
+                        d.ClearSelection();
+                    }
+                    else Check(false, "artboards: the text was not written");
+                    // a picture copied in Windows, pasted (Ctrl+V): in the middle of the artboard in front, in its layer
+                    d.CurrentFrame = 0;
                     var dv = new System.Windows.Media.DrawingVisual();
                     using (var dc = dv.RenderOpen()) { dc.DrawRectangle(System.Windows.Media.Brushes.Gold, null, new Rect(0, 0, 160, 100)); dc.DrawEllipse(System.Windows.Media.Brushes.SeaGreen, null, new Point(80, 50), 40, 40); }
                     var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(160, 100, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
                     bmp.Render(dv);
                     try { Clipboard.SetImage(bmp); } catch { }
-                    d.PasteAny("center", new Point(400 + 880, 280));
-                    Check(d.Pictures.Count == 1, "artboards: the picture copied in Windows was not pasted");
+                    d.PasteAny("center", new Point(5000, 5000));
+                    var pic = d.Pictures.LastOrDefault();
+                    Check(pic != null && pic.Data.Layer == d.Frames[0].Layer && d.FrameRects()[0].Contains(new Point(pic.Rect.X + pic.Rect.Width / 2, pic.Rect.Y + pic.Rect.Height / 2)),
+                        "artboards: the picture was not pasted into the middle of Artboard 1 and its layer");
                     // a straight stroke with Shift (the hand wobbles; the stroke is a line of two points)
                     d.UseBrushCommand.Execute(null);
                     d.BeginStroke(new Point(120, 480), 1);
@@ -707,11 +767,36 @@ public partial class App : Application
                     d.EndStroke(false, 1);
                     var line = d.Ann.Segments.LastOrDefault(x => x.Kind == "stroke" && x.Brush != null);
                     Check(line?.Stroke?.Count == 2 && line.Fit?.Count == 1, "artboards: Shift did not draw a straight stroke of two points");
-                    d.CurrentFrame = 0;
-                    d.UseArtboard();
-                    var path = Path.Combine(Path.GetTempPath(), "neuraink-boards.ai");
-                    Check(d.WriteDocument(path) && DocumentFiles.ReadAi(path) is { Frames.Count: 4 }, "artboards: the .ai did not keep the four artboards");
-                    if (FindView(window) is { } view) view.FitNow();
+                    d.UseSelect();
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        // a name Alt-dragged, the way the mouse does it (with the Selection tool): a copy
+                        var view = FindView(window);
+                        int n = d.Frames.Count;
+                        view?.DragFrameName(0, new Vector(0, 2 * (560 + AnnotateViewModel.FrameGap) + 200), alt: true);
+                        Check(d.Frames.Count == n + 1, $"artboards: Alt + drag on a name made {d.Frames.Count - n} copies instead of 1");
+                        Check(d.FrameEditing, "artboards: the Selection tool on a name did not take the artboard (handles, Control bar)");
+                        var path = Path.Combine(Path.GetTempPath(), "neuraink-boards.ai");
+                        Check(d.WriteDocument(path) && DocumentFiles.ReadAi(path) is { Frames.Count: > 5, View: not null }, "artboards: the .ai did not keep the artboards and where the work was");
+                        d.CurrentFrame = 0;
+                        view?.FitNow();
+                    }, DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "send-to-ks":
+                // Send to Knowledge Studio: a copy of an artboard opens there with everything on it; the artboard stays
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("محمد", 900, 600, "white");
+                    d.SetColor("#000000", stroke: false);
+                    d.UseShape(ShapeBuilder.Ellipse);
+                    d.AddShape(ShapeBuilder.Ellipse, d.ShapeFit(ShapeBuilder.Ellipse, new Point(200, 150), new Point(700, 450), false, false));
+                    int frames = d.Frames.Count;
+                    d.SendFramesToKnowledge();
+                    Check(d.Frames.Count == frames, "send-to-ks: the artboard did not stay in Design Mode");
+                    Check(vm.CurrentPage == vm.Annotate && vm.Annotate.Item?.IsArtboard == true && vm.Annotate.Ann.Segments.Count == 1, "send-to-ks: Knowledge Studio did not open the artboard with its shape");
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "png-options":

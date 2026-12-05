@@ -220,8 +220,14 @@ public sealed partial class AnnotateViewModel
             var enc = new PngBitmapEncoder();
             enc.Frames.Add(BitmapFrame.Create(img));
             using (var fs = File.Create(file)) enc.Save(fs);
-            SetReference(file, at);
-            if (Pictures.LastOrDefault() is { } p) p.Data.Name = Loc.T("Paste.Picture");
+            // Design Mode: the middle of the artboard in front, into its layer; bigger than it: made to fit (90 %)
+            var center = PasteCenter();
+            SetReference(file, center ?? at);
+            if (Pictures.LastOrDefault() is { } p)
+            {
+                p.Data.Name = Loc.T("Paste.Picture");
+                if (center is { } c) FitInFrame(p, c);
+            }
             SaveBoard(now: true);
             LayersChanged?.Invoke();
             if (CurrentTab != null) CurrentTab.IsDirty = true;
@@ -230,12 +236,28 @@ public sealed partial class AnnotateViewModel
         return true;
     }
 
-    /// <summary>Paste of the menu and Ctrl+V: a picture copied elsewhere, else what was copied here.</summary>
+    /// <summary>Paste of the menu and Ctrl+V: a picture copied elsewhere, else what was copied here (Design Mode: on the artboard in front).</summary>
     public void PasteAny(string mode, Point? viewCenter)
     {
         if (mode == "center" && PastePicture(viewCenter)) return;
         if (mode == "inplace" && PastePicture(null)) return;
+        if (mode == "center" && PasteCenter() is { } c) viewCenter = c;
         Paste(mode, viewCenter);
+    }
+
+    /// <summary>A picture pasted on an artboard: in its middle, made smaller when it is bigger than 90 % of it.</summary>
+    private void FitInFrame(PlacedPicture p, Point center)
+    {
+        if (p.Image == null || !HasFrames) return;
+        var fr = CurrentFrameRect;
+        if (p.Image.PixelWidth <= 0 || p.Image.PixelHeight <= 0) return;
+        // its true size when it fits; else as big as 90 % of the artboard
+        p.Data.Scale = Math.Min(1, Math.Min(fr.Width * 0.9 / p.Image.PixelWidth, fr.Height * 0.9 / p.Image.PixelHeight));
+        double w, h;
+        w = p.Image.PixelWidth * p.Data.Scale; h = p.Image.PixelHeight * p.Data.Scale;
+        p.Data.X = center.X - w / 2;
+        p.Data.Y = center.Y - h / 2;
+        NotifyReference();
     }
 
     public bool CanPasteAny => CanPaste || ClipboardHasPicture();

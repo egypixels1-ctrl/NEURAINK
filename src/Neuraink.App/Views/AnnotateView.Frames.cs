@@ -89,6 +89,7 @@ public partial class AnnotateView
         var page = _vm.PageColorOrNull();
         var rects = _vm.FrameRects();
         var frames = _vm.Frames;
+        bool editing = _vm.FrameEditing;
         for (int i = 0; i < rects.Count; i++)
         {
             var r = rects[i];
@@ -99,30 +100,32 @@ public partial class AnnotateView
             var sheet = new Shapes.Rectangle { Width = r.Width, Height = r.Height, Fill = page is { } pc ? new SolidColorBrush(pc) : Checker(px) };
             Canvas.SetLeft(sheet, r.X); Canvas.SetTop(sheet, r.Y);
             Boards.Children.Add(sheet);
-            bool cur = i == _vm.CurrentFrame;
-            if (cur && rects.Count > 1 || _vm.IsArtboardMode && cur)
+            bool cur = i == _vm.CurrentFrame, picked = _vm.IsFramePicked(i);
+            // the picked ones framed in the brand colour (several: all of them)
+            if (picked && (rects.Count > 1 || editing))
             {
-                var ring = new Shapes.Rectangle { Width = r.Width + 2 * px, Height = r.Height + 2 * px, Stroke = new SolidColorBrush(Accent), StrokeThickness = 1.5 * px };
+                var ring = new Shapes.Rectangle { Width = r.Width + 2 * px, Height = r.Height + 2 * px, Stroke = new SolidColorBrush(Accent), StrokeThickness = (cur ? 1.6 : 1.1) * px };
                 Canvas.SetLeft(ring, r.X - px); Canvas.SetTop(ring, r.Y - px);
                 Boards.Children.Add(ring);
             }
-            // its name above it: click → in front, drag → moved (with what is on it), double click → renamed
+            // its name above it: click → picked (Ctrl / Shift: more) · drag → moved with what is on it · Alt + drag → a copy · double click → renamed
             var name = new TextBlock
             {
                 Text = $"{i + 1:00} - {frames[i].Name}", FontSize = 12 * px, Cursor = Cursors.SizeAll, Background = Brushes.Transparent,
-                Foreground = new SolidColorBrush(cur ? Color.FromRgb(0xF2, 0xF2, 0xF2) : Color.FromRgb(0xB8, 0xB8, 0xB8)), FontWeight = cur ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = new SolidColorBrush(picked ? Color.FromRgb(0xF2, 0xF2, 0xF2) : Color.FromRgb(0xB8, 0xB8, 0xB8)), FontWeight = picked ? FontWeights.SemiBold : FontWeights.Normal,
                 Padding = new Thickness(0, 0, 0, 3 * px), MaxWidth = Math.Max(40 * px, r.Width), TextTrimming = TextTrimming.CharacterEllipsis, Tag = i,
-                ToolTip = Loc.T("Artboards.LabelTip"),
+                ToolTip = Loc.T("Artboards.LabelTip") + "\n" + Loc.T("Artboards.CopyTip"),
             };
             name.MouseLeftButtonDown += OnFrameLabelDown;
             name.MouseMove += OnFrameLabelMove;
             name.MouseLeftButtonUp += OnFrameLabelUp;
+            name.MouseRightButtonUp += OnFrameLabelRight;
             Canvas.SetLeft(name, r.X);
             Canvas.SetTop(name, r.Y - 20 * px);
             FrameLabels.Children.Add(name);
         }
-        // the Artboard tool: the + on each side of the artboard in front (a new one there), and its handles
-        if (_vm.IsArtboardMode && _vm.CurrentFrame < rects.Count)
+        // the Artboard tool (or an artboard taken by its name): the + on each side of the one picked, and its handles
+        if (editing && _vm.PickedFrameCount == 1 && _vm.CurrentFrame < rects.Count)
         {
             var r = rects[_vm.CurrentFrame];
             foreach (var (side, x, y) in new[] { ("right", r.Right + 18 * px, r.Y + r.Height / 2), ("left", r.X - 18 * px, r.Y + r.Height / 2), ("down", r.X + r.Width / 2, r.Bottom + 18 * px), ("up", r.X + r.Width / 2, r.Y - 34 * px) })
@@ -130,8 +133,8 @@ public partial class AnnotateView
                 var plus = new Border
                 {
                     Width = 22 * px, Height = 22 * px, CornerRadius = new CornerRadius(11 * px), Background = new SolidColorBrush(Accent), Cursor = Cursors.Hand,
-                    Child = new TextBlock { Text = "+", FontSize = 15 * px, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2 * px, 0, 0) },
-                    ToolTip = Loc.T("Artboards.AddSide"), Tag = side, Opacity = 0.9,
+                    Child = new TextBlock { Text = "+", FontSize = 15 * px, Foreground = OnAccent(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -2 * px, 0, 0) },
+                    ToolTip = Loc.T("Artboards.AddSide"), Tag = side, Opacity = 0.92,
                 };
                 plus.MouseLeftButtonDown += (s, e) => { _vm?.AddFrame((string)((FrameworkElement)s).Tag); e.Handled = true; };
                 Canvas.SetLeft(plus, x - 11 * px); Canvas.SetTop(plus, y - 11 * px);
@@ -144,6 +147,14 @@ public partial class AnnotateView
                 FrameLabels.Children.Add(dot);
             }
         }
+    }
+
+    /// <summary>White or black, whichever reads on the accent (a light accent: black marks).</summary>
+    private static Brush OnAccent()
+    {
+        var c = Accent;
+        double lum = (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+        return lum > 0.55 ? Brushes.Black : Brushes.White;
     }
 
     private static Brush Checker(double px)
@@ -165,51 +176,120 @@ public partial class AnnotateView
                     yield return (new Point(r.X + r.Width * (dx + 1) / 2, r.Y + r.Height * (dy + 1) / 2), dx, dy);
     }
 
-    // ------------------------------------------------------------------ the names: click, drag, double click
-    private Point? _labelDown;
-    private bool _labelMoving;
-    private int _labelIndex = -1;
+    // ------------------------------------------------------------------ the names: click, drag, Alt + drag, double click, right click
+    private (int Index, Point From, bool Alt)? _labelDown;
 
     private void OnFrameLabelDown(object sender, MouseButtonEventArgs e)
     {
         if (_vm == null || sender is not FrameworkElement fe || fe.Tag is not int i) return;
         e.Handled = true;
         if (e.ClickCount == 2) { _vm.RenameFrame(i); return; }
-        _vm.CurrentFrame = i;
-        _labelIndex = i;
-        _labelDown = e.GetPosition(Overlay);
-        _labelMoving = false;
-        fe.CaptureMouse();
+        var mods = Keyboard.Modifiers;
+        if (LabelDown(i, e.GetPosition(Overlay), (mods & ModifierKeys.Control) != 0, (mods & ModifierKeys.Shift) != 0, (mods & ModifierKeys.Alt) != 0)) fe.CaptureMouse();
     }
 
     private void OnFrameLabelMove(object sender, MouseEventArgs e)
     {
-        if (_vm == null || _labelDown is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
-        var p = e.GetPosition(Overlay);
-        if (!_labelMoving)
-        {
-            if ((p - d).Length * _zoom < 4) return;
-            _labelMoving = true;
-            _vm.BeginFrameMove(_labelIndex, withContent: true);
-        }
-        var v = p - d;
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0) v = Math.Abs(v.X) > Math.Abs(v.Y) ? new Vector(v.X, 0) : new Vector(0, v.Y);
-        _vm.FrameMoveTo(v);
+        if (_vm == null || e.LeftButton != MouseButtonState.Pressed) return;
+        LabelMove(e.GetPosition(Overlay), (Keyboard.Modifiers & ModifierKeys.Alt) != 0);
     }
 
     private void OnFrameLabelUp(object sender, MouseButtonEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.IsMouseCaptured) fe.ReleaseMouseCapture();
-        if (_labelMoving) { _vm?.EndFrameMove(); UpdateWorld(); }
-        _labelDown = null;
-        _labelMoving = false;
+        LabelUp(e.GetPosition(Overlay));
         e.Handled = true;
+    }
+
+    /// <summary>A press on a name: picked (Ctrl / Shift: more); the Selection tool takes the artboard like the Artboard tool. True: a drag may follow.</summary>
+    private bool LabelDown(int i, Point p, bool ctrl, bool shift, bool alt)
+    {
+        if (_vm == null) return false;
+        _vm.PickFrame(i, ctrl, shift);
+        // the Selection tool on a name: the artboard is taken as with the Artboard tool (its handles, its +, the Control bar)
+        if (_vm.IsSelectMode)
+        {
+            _vm.Selection.Clear();
+            _vm.PictureSelection.Clear();
+            _vm.FrameFocus = true;
+            Draw();
+        }
+        if (ctrl || shift) return false;
+        _labelDown = (i, p, alt);
+        return true;
+    }
+
+    /// <summary>The name dragged: the picked artboards move with what is on them; Alt: copies (the wheel switches what is copied).</summary>
+    private void LabelMove(Point p, bool altNow)
+    {
+        if (_vm == null) return;
+        if (_frameOp != null) { FrameToolMove(p); return; }
+        if (_labelDown is not { } d || (p - d.From).Length * _zoom < 4) return;
+        var rects = _vm.FrameRects();
+        if (d.Alt || altNow)
+            _frameOp = new FrameOp { Kind = "copy", Index = d.Index, From = d.From, Base = rects[d.Index], To = p, WithContent = _vm.FrameCopyContent, Ghost = _vm.FramesContentGeometry(_vm.PickedFrames()) };
+        else
+        {
+            _frameOp = new FrameOp { Kind = "move", Index = d.Index, From = d.From, Base = rects[d.Index], To = p };
+            _vm.BeginFrameMove(d.Index, withContent: true);
+        }
+        _labelDown = null;
+        FrameToolMove(p);
+    }
+
+    private void LabelUp(Point p)
+    {
+        if (_frameOp != null) FrameToolUp(p);
+        _labelDown = null;
+    }
+
+    /// <summary>The screenshot test: a name pressed, dragged and let go (Alt: a copy), the same way the mouse does it.</summary>
+    public void DragFrameName(int i, Vector by, bool alt)
+    {
+        if (_vm == null || i < 0 || i >= _vm.Frames.Count) return;
+        var r = _vm.FrameRects()[i];
+        var from = new Point(r.X + 10, r.Y - 8);
+        if (!LabelDown(i, from, false, false, alt)) return;
+        LabelMove(from + by / 2, alt);
+        LabelMove(from + by, alt);
+        LabelUp(from + by);
+    }
+
+    /// <summary>Right click on a name: Rename, Duplicate, Send to Knowledge Studio, Delete, Delete with what is on it.</summary>
+    private void OnFrameLabelRight(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.Tag is not int i) return;
+        e.Handled = true;
+        if (!_vm.IsFramePicked(i)) _vm.PickFrame(i, false, false);
+        ShowFrameMenu(i);
+    }
+
+    /// <summary>The artboards' menu (a name, a row of the Artboards panel, the Artboard tool).</summary>
+    private void ShowFrameMenu(int i)
+    {
+        if (_vm == null) return;
+        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        MenuItem Item(string key, string gesture, bool on, Action act)
+        {
+            var mi = new MenuItem { Header = Loc.T(key), InputGestureText = gesture, IsEnabled = on };
+            mi.Click += (_, _) => { act(); Draw(); };
+            return mi;
+        }
+        int n = _vm.PickedFrameCount;
+        menu.Items.Add(Item("Layers.Rename", "", n == 1, () => _vm.RenameFrame(i)));
+        menu.Items.Add(Item("Artboards.Duplicate", "", true, () => _vm.DuplicatePickedFrames()));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Artboards.SendToKs", "", true, () => _vm.SendFramesToKnowledge()));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Common.Delete", "Delete", n < _vm.Frames.Count, () => _vm.DeletePickedFrames(withContent: false)));
+        menu.Items.Add(Item("Artboards.DeleteWith", "Shift+Delete", n < _vm.Frames.Count, () => _vm.DeletePickedFrames(withContent: true)));
+        menu.IsOpen = true;
     }
 
     // ------------------------------------------------------------------ the Artboard tool on the pasteboard
     private sealed class FrameOp
     {
-        public required string Kind;            // move | copy | size | new
+        public required string Kind;            // move | copy | size | new | box
         public int Index;
         public Point From;
         public Rect Base;
@@ -217,17 +297,21 @@ public partial class AnnotateView
         public bool WithContent = true;
         public Point To;
         public Geometry? Ghost;
+        public bool Add;
     }
 
     private FrameOp? _frameOp;
 
-    /// <summary>A press with the Artboard tool: a handle sizes, inside an artboard moves it (Alt: a copy), outside draws a new one.</summary>
+    /// <summary>
+    /// A press with the Artboard tool (or on the handles of an artboard taken by its name): a handle sizes; inside an artboard
+    /// picks it (Ctrl / Shift: more) and moves the picked ones (Alt: copies); outside draws a new one (Shift: a box that picks).
+    /// </summary>
     private bool FrameToolDown(Point p, MouseButtonEventArgs e)
     {
-        if (_vm == null || !_vm.IsArtboardMode) return false;
+        if (_vm == null || !_vm.FrameEditing) return false;
         var rects = _vm.FrameRects();
         double tol = 6 / _zoom;
-        if (_vm.CurrentFrame < rects.Count)
+        if (_vm.PickedFrameCount == 1 && _vm.CurrentFrame < rects.Count)
             foreach (var h in FrameHandles(rects[_vm.CurrentFrame]))
                 if ((h.P - p).Length <= tol)
                 {
@@ -236,35 +320,42 @@ public partial class AnnotateView
                     Overlay.CaptureMouse();
                     return true;
                 }
+        // the Selection tool: anything but the handles ends the artboard taken by its name
+        if (!_vm.IsArtboardMode) { _vm.FrameFocus = false; _vm.PickOnlyCurrentFrame(); return false; }
+        var mods = Keyboard.Modifiers;
+        bool ctrl = (mods & ModifierKeys.Control) != 0, shift = (mods & ModifierKeys.Shift) != 0, alt = (mods & ModifierKeys.Alt) != 0;
         int i = _vm.FrameAt(p);
-        bool alt = (Keyboard.Modifiers & ModifierKeys.Alt) != 0;
         if (i >= 0)
         {
-            _vm.CurrentFrame = i;
+            _vm.PickFrame(i, ctrl, shift);
+            if (ctrl || shift) { DrawFrames(); return true; }
             if (alt)
-            {
-                _frameOp = new FrameOp { Kind = "copy", Index = i, From = p, Base = rects[i], To = p, WithContent = _vm.FrameCopyContent };
-                _frameOp.Ghost = _vm.FrameContentGeometry(i);
-            }
+                _frameOp = new FrameOp { Kind = "copy", Index = i, From = p, Base = rects[i], To = p, WithContent = _vm.FrameCopyContent, Ghost = _vm.FramesContentGeometry(_vm.PickedFrames()) };
             else
             {
                 _frameOp = new FrameOp { Kind = "move", Index = i, From = p, Base = rects[i], To = p };
                 _vm.BeginFrameMove(i, withContent: true);
             }
         }
+        else if (shift || ctrl) _frameOp = new FrameOp { Kind = "box", From = p, To = p, Add = ctrl };
         else _frameOp = new FrameOp { Kind = "new", From = p, To = p };
         Overlay.CaptureMouse();
         DrawFrameLive();
         return true;
     }
 
+    private Vector Constrained(FrameOp op)
+    {
+        var v = op.To - op.From;
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && op.Kind is "move" or "copy") v = Math.Abs(v.X) > Math.Abs(v.Y) ? new Vector(v.X, 0) : new Vector(0, v.Y);
+        return v;
+    }
+
     private bool FrameToolMove(Point p)
     {
         if (_vm == null || _frameOp is not { } op) return false;
         op.To = p;
-        var v = p - op.From;
-        bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-        if (shift && op.Kind is "move" or "copy") v = Math.Abs(v.X) > Math.Abs(v.Y) ? new Vector(v.X, 0) : new Vector(0, v.Y);
+        var v = Constrained(op);
         switch (op.Kind)
         {
             case "move": _vm.FrameMoveTo(v); break;
@@ -289,8 +380,8 @@ public partial class AnnotateView
         if (_vm == null || _frameOp is not { } op) return false;
         _frameOp = null;
         if (Overlay.IsMouseCaptured) Overlay.ReleaseMouseCapture();
-        var v = p - op.From;
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && op.Kind is "move" or "copy") v = Math.Abs(v.X) > Math.Abs(v.Y) ? new Vector(v.X, 0) : new Vector(0, v.Y);
+        op.To = p;
+        var v = Constrained(op);
         switch (op.Kind)
         {
             case "move": _vm.EndFrameMove(); break;
@@ -301,6 +392,10 @@ public partial class AnnotateView
             case "new":
                 var r = new Rect(op.From, p);
                 if (r.Width * _zoom >= 6 && r.Height * _zoom >= 6) _vm.AddFrameRect(r);
+                else _vm.PickOnlyCurrentFrame();
+                break;
+            case "box":
+                _vm.PickFramesIn(new Rect(op.From, p), op.Add);
                 break;
         }
         Live.Children.Clear();
@@ -315,6 +410,7 @@ public partial class AnnotateView
         if (_frameOp is not { } op || _vm == null) return false;
         _frameOp = null;
         if (Overlay.IsMouseCaptured) Overlay.ReleaseMouseCapture();
+        if (Mouse.Captured is FrameworkElement fe) fe.ReleaseMouseCapture();
         if (op.Kind == "move") _vm.CancelFrameMove();
         if (op.Kind == "size") _vm.ResizeFrame(op.Index, op.Base, done: false);
         Live.Children.Clear();
@@ -331,31 +427,69 @@ public partial class AnnotateView
         return true;
     }
 
-    /// <summary>What follows the mouse: the copy's ghost (dashed; what is on it in light blue), the new artboard, and the tip.</summary>
+    /// <summary>
+    /// The keys with artboards in hand (the Artboard tool, or one taken by its name): the arrows move them (Shift: 10 px),
+    /// Delete deletes them (Shift: with what is on them), Ctrl+A picks them all, Ctrl+C / Ctrl+V copy them, Esc lets them go.
+    /// </summary>
+    private bool FrameKey(Key key, bool ctrl, bool shift)
+    {
+        if (_vm == null || !_vm.FrameEditing) return false;
+        double step = shift ? 10 : 1;
+        switch (key)
+        {
+            case Key.Left: _vm.NudgeFrames(new Vector(-step, 0)); break;
+            case Key.Right: _vm.NudgeFrames(new Vector(step, 0)); break;
+            case Key.Up: _vm.NudgeFrames(new Vector(0, -step)); break;
+            case Key.Down: _vm.NudgeFrames(new Vector(0, step)); break;
+            case Key.Delete or Key.Back: _vm.DeletePickedFrames(withContent: shift); break;
+            case Key.A when ctrl: _vm.PickAllFrames(); break;
+            case Key.C when ctrl: _vm.CopyFramesToClip(); break;
+            case Key.V when ctrl && _vm.CanPasteFrames: _vm.PasteFrames(); break;
+            case Key.Escape:
+                _vm.PickOnlyCurrentFrame();
+                if (!_vm.IsArtboardMode) _vm.FrameFocus = false;
+                break;
+            default: return false;
+        }
+        UpdateWorld();
+        Draw();
+        return true;
+    }
+
+    /// <summary>What follows the mouse: the copies' ghost (dashed; what is on them in light blue), the new artboard, the box, and the tip.</summary>
     private void DrawFrameLive()
     {
         Live.Children.Clear();
         if (_vm == null || _frameOp is not { } op) return;
         double px = 1 / _zoom;
         var accent = new SolidColorBrush(Accent);
-        var v = op.To - op.From;
-        if ((Keyboard.Modifiers & ModifierKeys.Shift) != 0 && op.Kind is "move" or "copy") v = Math.Abs(v.X) > Math.Abs(v.Y) ? new Vector(v.X, 0) : new Vector(0, v.Y);
-        Rect shown = Rect.Empty;
+        var v = Constrained(op);
+        Rect shown;
         if (op.Kind == "copy")
         {
+            var rects = _vm.FrameRects();
+            foreach (var k in _vm.PickedFrames())
+            {
+                var g = rects[k];
+                var ghost = new Shapes.Rectangle { Width = g.Width, Height = g.Height, Fill = new SolidColorBrush(Color.FromArgb(70, 160, 160, 160)), Stroke = accent, StrokeThickness = px, StrokeDashArray = new DoubleCollection { 4, 3 } };
+                Canvas.SetLeft(ghost, g.X + v.X); Canvas.SetTop(ghost, g.Y + v.Y);
+                Live.Children.Add(ghost);
+            }
             shown = new Rect(op.Base.X + v.X, op.Base.Y + v.Y, op.Base.Width, op.Base.Height);
-            var ghost = new Shapes.Rectangle { Width = shown.Width, Height = shown.Height, Fill = new SolidColorBrush(Color.FromArgb(70, 160, 160, 160)), Stroke = accent, StrokeThickness = px, StrokeDashArray = new DoubleCollection { 4, 3 } };
-            Canvas.SetLeft(ghost, shown.X); Canvas.SetTop(ghost, shown.Y);
-            Live.Children.Add(ghost);
             if (op.WithContent && op.Ghost != null)
                 Live.Children.Add(new Shapes.Path { Data = op.Ghost, Fill = new SolidColorBrush(Color.FromArgb(150, 120, 170, 255)), RenderTransform = new TranslateTransform(v.X, v.Y) });
         }
-        else if (op.Kind == "new")
+        else if (op.Kind is "new" or "box")
         {
             shown = new Rect(op.From, op.To);
-            var box = new Shapes.Rectangle { Width = shown.Width, Height = shown.Height, Stroke = accent, StrokeThickness = px, StrokeDashArray = new DoubleCollection { 4, 3 } };
+            var box = new Shapes.Rectangle
+            {
+                Width = shown.Width, Height = shown.Height, Stroke = accent, StrokeThickness = px, StrokeDashArray = new DoubleCollection { 4, 3 },
+                Fill = op.Kind == "box" ? new SolidColorBrush(Color.FromArgb(30, Accent.R, Accent.G, Accent.B)) : null,
+            };
             Canvas.SetLeft(box, shown.X); Canvas.SetTop(box, shown.Y);
             Live.Children.Add(box);
+            if (op.Kind == "box") return;
         }
         else shown = _vm.FrameRects()[op.Index];
         // the tip by the mouse: where it is, and (a copy) what is copied and how to switch

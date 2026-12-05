@@ -69,6 +69,7 @@ public sealed partial class AnnotateViewModel
             RefOpacity = _board?.RefOpacity ?? 0.35, Annotation = copy,
             Design = IsDesign, Background = IsDesign ? _board?.Background : null,
             Frames = IsDesign ? _board?.Frames?.Select(f => f.Copy()).ToList() : null,
+            View = IsDesign ? ViewNow() : null,
         };
         foreach (var p in Pictures)
         {
@@ -115,7 +116,37 @@ public sealed partial class AnnotateViewModel
             Math.Clamp(CurrentFrame, 0, Math.Max(0, frames.Count - 1)));
     }
 
-    /// <summary>The picture of a document on the Home screen (its page and drawings, small), kept with the settings.</summary>
+    /// <summary>The middle of the view now (the view tells it), for a document saved.</summary>
+    public Func<Point?>? ViewCenterOf { get; set; }
+
+    private PackageView ViewNow()
+    {
+        var c = ViewCenterOf?.Invoke();
+        return new PackageView
+        {
+            Frame = CurrentFrame, Zoom = CurrentTab?.Zoom ?? 0, CenterX = c?.X ?? 0, CenterY = c?.Y ?? 0, Layer = _currentLayer,
+            Tool = IsArtboardMode ? "artboard" : IsSelectMode ? "select" : "",
+        };
+    }
+
+    /// <summary>A document opened where its work was left.</summary>
+    private void RestoreView(PackageView v)
+    {
+        if (HasFrames && Frames.Count > 0) CurrentFrame = Math.Clamp(v.Frame, 0, Frames.Count - 1);
+        if (Ann.Layers.Any(l => l.Id == v.Layer)) { _currentLayer = v.Layer; SyncLayerSelection(); }
+        if (CurrentTab != null && v.Zoom > 0)
+        {
+            CurrentTab.Zoom = v.Zoom;
+            CurrentTab.Center = new Point(v.CenterX, v.CenterY);
+        }
+        if (v.Tool == "artboard") UseArtboard();
+        else if (v.Tool == "select") UseSelect();
+    }
+
+    /// <summary>
+    /// The pictures of a document on the Home screen, kept with the settings: the artboard in front when it was saved (its
+    /// page, pictures, drawings and texts), and each artboard of it (Home turns through them).
+    /// </summary>
     private void WriteThumb(string path)
     {
         try
@@ -123,10 +154,23 @@ public sealed partial class AnnotateViewModel
             if (Image == null) return;
             var file = HomeViewModel.ThumbPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            double w = Image.PixelWidth, h = Image.PixelHeight, scale = Math.Min(1, 420 / Math.Max(w, h));
-            var crop = HasFrames ? FramesBounds() : new Rect(0, 0, w, h);
-            scale = Math.Min(1, 420 / Math.Max(crop.Width, crop.Height));
-            DocumentFiles.SavePng(file, ShownShapes(), w, h, scale, transparent: false, crop: crop);
+            var shapes = ShownShapes();
+            var placed = PlacedPictures();
+            var bg = (IsDesign ? PageColor() : null) ?? Colors.White;
+            var boxes = HasFrames ? FrameRects() : new List<Rect> { new(0, 0, Image.PixelWidth, Image.PixelHeight) };
+            int cur = HasFrames ? Math.Clamp(CurrentFrame, 0, boxes.Count - 1) : 0;
+            void Write(string to, Rect box)
+            {
+                double scale = Math.Min(1, 600 / Math.Max(1, Math.Max(box.Width, box.Height)));
+                var bmp = DocumentFiles.RenderPng(shapes, box, scale, bg, smooth: true, 96, placed);
+                var enc = new PngBitmapEncoder();
+                enc.Frames.Add(BitmapFrame.Create(bmp));
+                using var fs = File.Create(to);
+                enc.Save(fs);
+            }
+            Write(file, boxes[cur]);
+            for (int i = 0; i < boxes.Count && boxes.Count > 1; i++) Write(HomeViewModel.PagePath(file, i), boxes[i]);
+            File.WriteAllText(Path.ChangeExtension(file, ".json"), $"{{\"count\":{boxes.Count},\"current\":{cur}}}");
         }
         catch { }
     }
@@ -244,6 +288,8 @@ public sealed partial class AnnotateViewModel
         if (IsDesign) { _main.Go(this); if (Tabs.Count == 0 && !NoTabs) RestoreTabs(); OpenInNewTab(item.Id); }
         else _main.OpenAnnotate(item.Id, newTab: true);
         if (CurrentTab != null) CurrentTab.DocumentPath = path;
+        // Design Mode: where the work was when it was saved (the artboard, the zoom and place, the layer, the tool)
+        if (IsDesign && pkg.View is { } v && Item?.Id == item.Id) RestoreView(v);
         WriteThumb(path);
         _main.RememberFile(path, IsDesign ? "design" : "knowledge");
         return true;
@@ -285,11 +331,15 @@ public sealed partial class AnnotateViewModel
         if (_main.NewArtboard(name.Trim().Length > 0 ? name.Trim() : Loc.T("Doc.Untitled"), width, height, design: true, background) is { } item)
         {
             OpenInNewTab(item.Id);
+            // the first artboard and the first layer are one ("Artboard 1")
+            if (Item?.Id == item.Id) LinkFirstFrame();
             // several artboards: side by side, each with its layer; the first stays in front
             for (int i = 1; i < artboards && Item?.Id == item.Id; i++) { CurrentFrame = i - 1; AddFrame("right"); }
             CurrentFrame = 0;
             if (CurrentTab != null) { CurrentTab.Undo.Clear(); CurrentTab.Redo.Clear(); }
-            if (artboards > 1) { _currentLayer = Ann.Layers.LastOrDefault()?.Id ?? 1; FrameAdded?.Invoke(0); }
+            if (Item?.Id == item.Id && Frames.Count > 0 && Frames[0].Layer > 0) _currentLayer = Frames[0].Layer;
+            if (artboards > 1) FrameAdded?.Invoke(0);
+            LayersChanged?.Invoke();
         }
     }
 

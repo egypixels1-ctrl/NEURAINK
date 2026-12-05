@@ -178,8 +178,8 @@ public sealed partial class MainViewModel : ObservableObject
 
         // the top bar: Home is its icon by the logo; the Dashboard is the first page of the Library now (left of the Gallery)
         Nav.Add(new NavItem { Key = "Nav.Home", Glyph = "\uE80F", Page = () => Home, IsFirst = true, IsHidden = true });
-        Nav.Add(new NavItem { Key = "Nav.Annotate", Glyph = "\uE70F", IconKey = "BrainGeometry", Page = () => Annotate });
         Nav.Add(new NavItem { Key = "Nav.Design", Glyph = "\uE790", Page = () => Design });
+        Nav.Add(new NavItem { Key = "Nav.Annotate", Glyph = "\uE70F", IconKey = "BrainGeometry", Page = () => Annotate });
         Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = SectionPage });
         Nav.Add(new NavItem { Key = "Nav.Compose", Glyph = "\uE945", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Nav.Train", Glyph = "\uE99A", Page = () => null, IsSoon = true });
@@ -230,7 +230,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (var n in Nav)
             n.Count = n.Key switch
             {
-                "Nav.Library" => Library.Items.Count > 0 ? Library.Items.Count.ToString("N0") : "",
+                "Nav.Library" => Library.Designs.Count > 0 ? Library.Designs.Count.ToString("N0") : "",
                 "Nav.Annotate" => Annotations.CountSegmented > 0 ? Annotations.CountSegmented.ToString("N0") : "",
                 _ => "",
             };
@@ -301,13 +301,21 @@ public sealed partial class MainViewModel : ObservableObject
     {
         if (n == null || n.IsSoon) return;
         if (n.IsMenu) { RefreshViewMenu(); MenuRequested?.Invoke(n); return; }
-        if (n.Key == "Nav.Library") { ShowSection("pieces"); return; }
+        // the Library: the Dashboard the first time (and when clicked while in it); afterwards the page of it shown last
+        if (n.Key == "Nav.Library")
+        {
+            bool inside = SelectedNav?.Key == "Nav.Library";
+            ShowSection(!_libraryShown || inside ? "dashboard" : _librarySection);
+            return;
+        }
         SelectedNav = n;
     }
 
     // ---- the Library's own bar: Pieces · Letter Library · Tashkeel · Ornaments (more pages of the library can join it)
     public ObservableCollection<SectionItem> LibrarySections { get; } = [];
     private string _librarySection = "pieces";
+    /// <summary>The Library was shown in this run (it then opens on the page of it shown last).</summary>
+    private bool _libraryShown;
     private NavItem? LibraryNav => Nav.FirstOrDefault(n => n.Key == "Nav.Library");
 
     private object? SectionPage() => _librarySection switch
@@ -321,6 +329,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void ShowSection(string key)
     {
         _librarySection = key;
+        _libraryShown = true;
         foreach (var x in LibrarySections) x.IsSelected = x.Key == key;
         Settings.LastPage = "lib:" + key;
         if (LibraryNav is not { } nav) return;
@@ -781,7 +790,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (all.Count <= 1) { Dialogs.Error(Loc.T("Styles.LastOne")); return; }
         var dir = Path.Combine(Database.LibraryRoot, folder);
         int n = 0;
-        try { n = new Library(dir).Items.Count; } catch { }
+        try { n = new Library(dir).Designs.Count; } catch { }
         if (!Dialogs.Confirm(Loc.F("Styles.DeleteAsk", StyleDisplay(folder), n))) return;
         try
         {

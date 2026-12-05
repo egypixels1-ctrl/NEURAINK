@@ -54,6 +54,9 @@ public sealed class AppSettings
     /// <summary>New Document: sizes saved as presets, and the last sizes made.</summary>
     public List<DocPreset> DocPresets { get; set; } = [];
     public List<DocPreset> RecentDocs { get; set; } = [];
+    /// <summary>File ▸ New Document: the unit its sizes are shown in (px | pt | mm | cm | in), and the platform of its Platforms tab.</summary>
+    public string DocUnit { get; set; } = "px";
+    public string DocPlatform { get; set; } = "Instagram";
     /// <summary>Last picked accent colours (newest first, up to 6).</summary>
     public List<string> RecentAccents { get; set; } = [];
     /// <summary>Last colours picked in the colour window (newest first).</summary>
@@ -203,6 +206,8 @@ public sealed class DocPreset
     public double Width { get; set; }
     public double Height { get; set; }
     public string Unit { get; set; } = "px";
+    /// <summary>Its aspect as the platform gives it ("4:5", "1.91:1"); null: worked out from the size.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? Ratio { get; set; }
 }
 
 /// <summary>A group of the Brushes list: its name, and whether it is folded.</summary>

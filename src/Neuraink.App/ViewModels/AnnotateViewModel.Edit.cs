@@ -150,7 +150,7 @@ public sealed partial class AnnotateViewModel
         if (placed.Count > 0) { SaveBoard(now: true); NotifyReference(); }
         if (EditMode != "select") { EditMode = "select"; NotifyModeButtons(); }
         Selection.Clear();
-        Selection.AddRange(segs.Where(s => IsStrokeKind(s) || IsShape(s)));
+        Selection.AddRange(segs.Where(s => IsStrokeKind(s) || IsShape(s) || IsText(s)));
         PictureSelection.Clear();
         PictureSelection.AddRange(placed);
         SelectedOrder = 0;
