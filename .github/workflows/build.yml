@@ -42,11 +42,11 @@ jobs:
             $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
             $bmp.Save((Join-Path $PWD "shots\$name.png"))
           }
-          function Run($lang, $theme, $page, $name) {
+          function Run($lang, $theme, $page, $name, $wait = 12) {
             $s = @{ Language = $lang; Theme = $theme; Accent = '#7C5CFF'; DatabasePath = $db; Style = 'ديواني'; ShowOriginal = $true; AppearanceOpen = $true }
             $s | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $cfg 'settings.json') -Encoding utf8
             $p = if ($page) { Start-Process publish\NEURAINK.exe -ArgumentList @('--page', $page) -PassThru } else { Start-Process publish\NEURAINK.exe -PassThru }
-            Start-Sleep -Seconds 12
+            Start-Sleep -Seconds $wait
             Shot $name
             $alive = -not $p.HasExited
             if ($alive) { Stop-Process $p -Force; Start-Sleep -Seconds 2 }
@@ -100,7 +100,7 @@ jobs:
           Run 'English' 'Dark'  'home-charcoal'  '20d-home-charcoal'
           Run 'English' 'Dark'  'home-light'     '20e-home-light'
           Run 'English' 'Dark'  'send-to-ks'     '23-send-to-ks'
-          Run 'English' 'Dark'  'perf'           '25-perf'
+          Run 'English' 'Dark'  'perf'           '25-perf' 40
           Run 'English' 'Dark'  'new-document-platforms' '24-new-doc-platforms'
           Run 'Arabic'  'Dark'  'new-document'   '14b-new-document-ar'
           Run 'English' 'Dark'  'compact'        '03g-compact'

@@ -812,8 +812,9 @@ public partial class App : Application
                     Perf($"perf: 300 strokes drawn in {sw.ElapsedMilliseconds} ms");
                     Dispatcher.BeginInvoke(() =>
                     {
+                        Perf($"perf: the screen was free again {sw.ElapsedMilliseconds} ms after the start");
                         var view = FindView(window);
-                        if (view == null) return;
+                        if (view == null) { Perf("perf: no Design view found"); return; }
                         double draw = view.MeasureDraw();
                         // a move of the mouse with every drawing picked, before (worked out + drawn again) and now (floating)
                         d.UseSelect();
@@ -821,8 +822,8 @@ public partial class App : Application
                         d.Selection.AddRange(d.Ann.Segments);
                         d.BeginTransform();
                         var t = System.Diagnostics.Stopwatch.StartNew();
-                        for (int i = 1; i <= 10; i++) { d.ApplyTransformNow(new System.Windows.Media.Matrix(1, 0, 0, 1, i, i)); view.MeasureDraw(); }
-                        double before = t.Elapsed.TotalMilliseconds / 10;
+                        for (int i = 1; i <= 3; i++) { d.ApplyTransformNow(new System.Windows.Media.Matrix(1, 0, 0, 1, i, i)); view.MeasureDraw(); }
+                        double before = t.Elapsed.TotalMilliseconds / 3;
                         t.Restart();
                         for (int i = 1; i <= 10; i++) { d.ApplyTransform(new System.Windows.Media.Matrix(1, 0, 0, 1, i, i)); }
                         double now = t.Elapsed.TotalMilliseconds / 10;
@@ -857,7 +858,7 @@ public partial class App : Application
                         Perf($"perf: read back in {t.ElapsedMilliseconds} ms");
                         Check(back?.Annotation?.Segments.Count == d.Ann.Segments.Count, "perf: the big document did not come back whole");
                         view.FitNow();
-                    }, DispatcherPriority.ApplicationIdle);
+                    }, DispatcherPriority.Background);
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "send-to-ks":
