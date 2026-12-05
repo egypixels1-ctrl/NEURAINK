@@ -634,6 +634,101 @@ public partial class App : Application
                     }, DispatcherPriority.ApplicationIdle);
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "home":
+                // Home: the recent works (designs of Knowledge Studio opened), in a grid; the sizes to start fast
+                Dispatcher.BeginInvoke(() =>
+                {
+                    foreach (var it in vm.Library.Items.Take(4).Reverse()) vm.RememberPiece(it.Id);
+                    vm.GoHomeCommand.Execute(null);
+                    vm.Home.Refresh();
+                    Check(vm.CurrentPage == vm.Home, "home: the Home screen is not shown");
+                    Check(vm.Home.Works.Count >= 1, "home: no recent work listed");
+                    Check(vm.Nav.All(n => n.Key != "Nav.Dashboard") && vm.LibrarySections.FirstOrDefault()?.Key == "dashboard", "home: the Dashboard is not the Library's first page");
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "dashboard":
+                vm.Go(vm.Dashboard);
+                Dispatcher.BeginInvoke(() => Check(vm.CurrentPage == vm.Dashboard && vm.SelectedNav?.Key == "Nav.Library", "dashboard: not shown as a page of the Library"), DispatcherPriority.ContextIdle);
+                break;
+            case "artboards":
+                // Design Mode: a document of two artboards (a layer each), one more added below, one copied with what is on it;
+                // a picture pasted from Windows' clipboard; Arrange; Shift-click in the Layers panel; a straight stroke with Shift
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Boards", 800, 560, "white", 2);
+                    Check(d.Frames.Count == 2 && d.Ann.Layers.Count == 2, $"artboards: a new document of 2 artboards has {d.Frames.Count} artboards and {d.Ann.Layers.Count} layers");
+                    Check(d.Frames[1].X >= 800 + AnnotateViewModel.FrameGap - 1 && d.Frames[1].Y == 0, "artboards: the second artboard is not beside the first");
+                    d.CurrentFrame = 0;
+                    d.DefaultColors();
+                    d.SetColor("#C00000", stroke: false);
+                    d.UseShape(ShapeBuilder.Rectangle);
+                    d.AddShape(ShapeBuilder.Rectangle, d.ShapeFit(ShapeBuilder.Rectangle, new Point(100, 100), new Point(400, 300), false, false));
+                    d.SetColor("#1F4E79", stroke: false);
+                    d.UseShape(ShapeBuilder.Ellipse);
+                    d.AddShape(ShapeBuilder.Ellipse, d.ShapeFit(ShapeBuilder.Ellipse, new Point(250, 200), new Point(600, 450), false, false));
+                    d.AddFrame("down");
+                    Check(d.Frames.Count == 3 && d.Frames[2].Y >= 560 + AnnotateViewModel.FrameGap - 1, "artboards: + below did not add an artboard under the first");
+                    int before = d.Ann.Segments.Count;
+                    d.CopyFrame(0, new Vector(0, -(560 + AnnotateViewModel.FrameGap)), withContent: true);
+                    Check(d.Frames.Count == 4 && d.Ann.Segments.Count == before + 2 && d.Ann.Layers.Count == 4, "artboards: Alt-drag copy did not copy the artboard with its two shapes and a layer");
+                    // Arrange: the red rectangle sent to the front of its layer
+                    var red = d.Ann.Segments.First(x => x.Fill == "#C00000" && x.Layer == d.Ann.Layers.Last().Id);
+                    d.UseSelect();
+                    d.ClearSelection();
+                    d.Selection.Add(red);
+                    d.Arrange("front");
+                    var layer1 = d.Ann.Segments.Where(x => x.Layer == red.Layer).ToList();
+                    Check(layer1.Count >= 2 && layer1[^1] == red, "artboards: Bring to Front did not bring the rectangle to the front of its layer");
+                    // Shift-click in the Layers panel: a run of rows picked
+                    d.ClearSelection();
+                    var items = d.LayerRows.Where(r => r.Kind == "item").ToList();
+                    if (items.Count >= 3)
+                    {
+                        d.ClickRow(items[0], shift: false, ctrl: false);
+                        d.ClickRow(items[2], shift: true, ctrl: false);
+                        Check(d.Selection.Count == 3, $"artboards: Shift-click in the Layers panel picked {d.Selection.Count} instead of 3");
+                    }
+                    // a picture copied in Windows, pasted (Ctrl+V)
+                    var dv = new System.Windows.Media.DrawingVisual();
+                    using (var dc = dv.RenderOpen()) { dc.DrawRectangle(System.Windows.Media.Brushes.Gold, null, new Rect(0, 0, 160, 100)); dc.DrawEllipse(System.Windows.Media.Brushes.SeaGreen, null, new Point(80, 50), 40, 40); }
+                    var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(160, 100, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                    bmp.Render(dv);
+                    try { Clipboard.SetImage(bmp); } catch { }
+                    d.PasteAny("center", new Point(400 + 880, 280));
+                    Check(d.Pictures.Count == 1, "artboards: the picture copied in Windows was not pasted");
+                    // a straight stroke with Shift (the hand wobbles; the stroke is a line of two points)
+                    d.UseBrushCommand.Execute(null);
+                    d.BeginStroke(new Point(120, 480), 1);
+                    d.ExtendStroke(new Point(160, 470), 1, 0.5, straight: true);
+                    d.ExtendStroke(new Point(260, 495), 1, 0.5, straight: true);
+                    d.ExtendStroke(new Point(400, 470), 1, 0.5, straight: true);
+                    d.EndStroke(false, 1);
+                    var line = d.Ann.Segments.LastOrDefault(x => x.Kind == "stroke" && x.Brush != null);
+                    Check(line?.Stroke?.Count == 2 && line.Fit?.Count == 1, "artboards: Shift did not draw a straight stroke of two points");
+                    d.CurrentFrame = 0;
+                    d.UseArtboard();
+                    var path = Path.Combine(Path.GetTempPath(), "neuraink-boards.ai");
+                    Check(d.WriteDocument(path) && DocumentFiles.ReadAi(path) is { Frames.Count: 4 }, "artboards: the .ai did not keep the four artboards");
+                    if (FindView(window) is { } view) view.FitNow();
+                }, DispatcherPriority.ContextIdle);
+                break;
+            case "png-options":
+                // PNG Options (like Illustrator's): white background by default, 300 ppi, the size in pixels shown
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Png", 1000, 700, "white");
+                    d.SetColor("#7C5CFF", stroke: false);
+                    d.UseShape(ShapeBuilder.Star);
+                    d.AddShape(ShapeBuilder.Star, d.ShapeFit(ShapeBuilder.Star, new Point(500, 350), new Point(500, 120), false, false));
+                    vm.Settings.PngBackground = "white";
+                    vm.Settings.PngPpi = 300;
+                    Dispatcher.BeginInvoke(() => d.AskPngOptions(), DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "letters-search":
                 // the same header on the Letter library: a letter typed in the search box
                 vm.Go(vm.LettersPage);

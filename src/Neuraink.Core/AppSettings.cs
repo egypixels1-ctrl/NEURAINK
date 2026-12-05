@@ -98,6 +98,16 @@ public sealed class AppSettings
     public List<int> OpenTabs { get; set; } = [];
     /// <summary>File ▸ Open Recent: the documents (.ai) saved or opened last, newest first.</summary>
     public List<string> RecentFiles { get; set; } = [];
+    /// <summary>The Home screen's Recent: documents saved / opened (a path) and designs of Knowledge Studio opened (an id), newest first.</summary>
+    public List<RecentWork> RecentWork { get; set; } = [];
+    /// <summary>The Home screen's Recent: sort (recent | name | size | kind), its direction, what shows (all | design | knowledge), list or grid.</summary>
+    public string HomeSort { get; set; } = "recent";
+    public bool HomeSortUp { get; set; }
+    public string HomeShow { get; set; } = "all";
+    public bool HomeList { get; set; }
+    /// <summary>What the program opens on: home (the Home screen) | last (the page shown when it was closed).</summary>
+    public string StartPage { get; set; } = "home";
+    public string LastPage { get; set; } = "";
     public int ActiveTab { get; set; }
     /// <summary>Knowledge Studio's side panel: the Letters and Tools lists open or folded.</summary>
     public bool LettersOpen { get; set; } = true;
@@ -107,6 +117,14 @@ public sealed class AppSettings
     /// <summary>File ▸ Export (Ctrl+E): the format picked last (png | svg | pdf) and the size of a PNG (1, 2 or 4).</summary>
     public string ExportFormat { get; set; } = "png";
     public double ExportPngScale { get; set; } = 1;
+    /// <summary>PNG Options (like Illustrator's): resolution (ppi), smoothing, interlaced, background (white | transparent | black), what (artboard | selection | bounds).</summary>
+    public double PngPpi { get; set; } = 300;
+    public bool PngSmooth { get; set; } = true;
+    public bool PngInterlaced { get; set; }
+    public string PngBackground { get; set; } = "white";
+    public string PngArea { get; set; } = "artboard";
+    /// <summary>Alt + drag with the Artboard tool copies what is on the artboard too (the mouse wheel switches while dragging).</summary>
+    public bool FrameCopyContent { get; set; } = true;
     /// <summary>The Shape tool shown in the tool bar (rectangle | rounded | ellipse | polygon | star).</summary>
     public string ShapeTool { get; set; } = "rectangle";
     /// <summary>The keys of the tools, changed by the user in Settings (tool → key, e.g. "star" → "Shift+S"); missing = the default.</summary>
@@ -135,6 +153,16 @@ public sealed class AppSettings
         if (ExportFormat is not ("png" or "svg" or "pdf")) ExportFormat = "png";
         ToolKeys ??= [];
     }
+}
+
+/// <summary>A work of the Home screen's Recent: a document (Path) or a design of Knowledge Studio (Id), and when.</summary>
+public sealed class RecentWork
+{
+    public string? Path { get; set; }
+    public int Id { get; set; }
+    /// <summary>design | knowledge (the studio it opens in).</summary>
+    public string Kind { get; set; } = "design";
+    public DateTime At { get; set; } = DateTime.Now;
 }
 
 public static class SettingsStore

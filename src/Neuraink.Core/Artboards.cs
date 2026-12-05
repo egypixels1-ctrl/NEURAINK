@@ -29,6 +29,19 @@ public sealed class Artboard
     [JsonPropertyName("background")] public string? Background { get; set; }
     /// <summary>Design Mode: the .ai file it was saved to (Ctrl+S writes it again).</summary>
     [JsonPropertyName("document")] public string? DocumentPath { get; set; }
+    /// <summary>Design Mode: the artboards of the document (like Illustrator's), in its picture's pixels; null: one, the page itself.</summary>
+    [JsonPropertyName("frames")] public List<BoardFrame>? Frames { get; set; }
+}
+
+/// <summary>An artboard of a Design Mode document: its name and where it is (pixels; the first page starts at 0, 0).</summary>
+public sealed class BoardFrame
+{
+    [JsonPropertyName("name")] public string Name { get; set; } = "";
+    [JsonPropertyName("x")] public double X { get; set; }
+    [JsonPropertyName("y")] public double Y { get; set; }
+    [JsonPropertyName("w")] public double W { get; set; }
+    [JsonPropertyName("h")] public double H { get; set; }
+    public BoardFrame Copy() => new() { Name = Name, X = X, Y = Y, W = W, H = H };
 }
 
 /// <summary>A reference picture placed on an artboard: where, how big, and its state in the Layers panel.</summary>
@@ -62,6 +75,8 @@ public sealed class NeurainkPackage
     /// <summary>A Design Mode document (it opens there again), and its page colour.</summary>
     [JsonPropertyName("design")] public bool Design { get; set; }
     [JsonPropertyName("background")] public string? Background { get; set; }
+    /// <summary>Design Mode: its artboards (null: one, the page).</summary>
+    [JsonPropertyName("frames")] public List<BoardFrame>? Frames { get; set; }
     [JsonPropertyName("annotation")] public Annotation? Annotation { get; set; }
     [JsonPropertyName("pictures")] public List<PackagePicture> Pictures { get; set; } = [];
 }

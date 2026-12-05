@@ -75,7 +75,7 @@ public partial class AnnotateView : UserControl
         {
             _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
             _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
-            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.TextWillChange -= RememberEditor;
+            _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.BrushListOpened -= OnBrushListOpened; _vm.FramesRedraw -= OnFramesRedraw; _vm.FrameAdded -= OnFrameAdded; _vm.TextWillChange -= RememberEditor;
             CommitEditor();
         }
         _vm = vm;
@@ -100,7 +100,12 @@ public partial class AnnotateView : UserControl
             _vm.TextEditRequested += OnTextEditRequested;
             _vm.TextStyleChanged += StyleEditor;
             _vm.TextRestyled += StyleEditor;
+            _vm.BrushListOpened += OnBrushListOpened;
+            _vm.FramesRedraw += OnFramesRedraw;
+            _vm.FrameAdded += OnFrameAdded;
             _vm.TextWillChange += RememberEditor;
+            // the Artboards panel shows this studio's list (the document's artboards in Design Mode)
+            Dispatcher.BeginInvoke(() => { if (LayersTab != null) OnPanelTab(this, new RoutedEventArgs()); DrawFrames(); }, System.Windows.Threading.DispatcherPriority.Loaded);
             UpdateShapeIcon();
             UpdateTypeIcon();
             UpdateReference();
@@ -173,13 +178,20 @@ public partial class AnnotateView : UserControl
     private void ShowTabView()
     {
         if (_vm?.CurrentTab is not { Zoom: > 0 } t || _vm.Image is not { } img) { Fit(); return; }
-        Paper.Width = img.PixelWidth;
-        Paper.Height = img.PixelHeight;
+        UpdateWorld();
+        var box = FitBox();
         double vw = Math.Max(100, Scroller.ActualWidth - 70), vh = Math.Max(100, Scroller.ActualHeight - 70);
-        _fitZoom = Math.Min(Math.Min(vw / img.PixelWidth, vh / img.PixelHeight), 3);
+        _fitZoom = Math.Min(Math.Min(vw / Math.Max(1, box.Width), vh / Math.Max(1, box.Height)), 3);
         SetZoom(t.Zoom);
         double h = t.ScrollH, v = t.ScrollV;
-        Dispatcher.BeginInvoke(() => { Scroller.ScrollToHorizontalOffset(h); Scroller.ScrollToVerticalOffset(v); }, System.Windows.Threading.DispatcherPriority.Loaded);
+        Dispatcher.BeginInvoke(() =>
+        {
+            Scroller.ScrollToHorizontalOffset(h);
+            Scroller.ScrollToVerticalOffset(v);
+            Scroller.UpdateLayout();
+            // a tab left by an older version (its scroll was of the page alone), or nothing of it in sight: fitted
+            if (ViewIsLost()) Fit();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnTabMouseDown(object sender, MouseButtonEventArgs e)
@@ -280,10 +292,30 @@ public partial class AnnotateView : UserControl
     private void OnOpened() => Dispatcher.BeginInvoke(() => { ShowTabView(); Focus(); }, System.Windows.Threading.DispatcherPriority.Loaded);
 
     // ------------------------------------------------------------------ zoom
+    /// <summary>The smallest zoom: the whole pasteboard in sight (1.5 %).</summary>
+    private const double MinZoom = 0.015;
+
+    /// <summary>An artboard added (+): it comes into sight if it is not.</summary>
+    private void OnFrameAdded(int i)
+    {
+        if (_vm == null) return;
+        UpdateWorld();
+        DrawFrames();
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_vm == null || i >= _vm.FrameRects().Count) return;
+            var r = _vm.FrameRects()[i];
+            var a = Scroller.TranslatePoint(new Point(0, 0), Overlay);
+            var b = Scroller.TranslatePoint(new Point(Scroller.ViewportWidth, Scroller.ViewportHeight), Overlay);
+            if (!new Rect(a, b).Contains(r)) CenterOn(new Point(r.X + r.Width / 2, r.Y + r.Height / 2));
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     private void SetZoom(double z)
     {
-        _zoom = Math.Clamp(z, 0.1, 8);
+        _zoom = Math.Clamp(z, MinZoom, 8);
         Zoom.ScaleX = Zoom.ScaleY = _zoom;
+        DrawFrames();
         if (_vm?.CurrentTab is { } tab && _vm.Image != null) tab.Zoom = _zoom;
         UpdateReference();
         Draw();
@@ -316,11 +348,13 @@ public partial class AnnotateView : UserControl
     private void Fit()
     {
         if (_vm?.Image is not { } img) { Draw(); return; }
-        Paper.Width = img.PixelWidth;
-        Paper.Height = img.PixelHeight;
+        UpdateWorld();
+        // all the artboards (Design Mode), or the page, in the middle of the view
+        var box = FitBox();
         double vw = Math.Max(100, Scroller.ActualWidth - 70), vh = Math.Max(100, Scroller.ActualHeight - 70);
-        _fitZoom = Math.Min(Math.Min(vw / img.PixelWidth, vh / img.PixelHeight), 3);
+        _fitZoom = Math.Clamp(Math.Min(Math.Min(vw / Math.Max(1, box.Width), vh / Math.Max(1, box.Height)), 3), MinZoom, 8);
         SetZoom(_fitZoom);
+        Dispatcher.BeginInvoke(() => CenterOn(new Point(box.X + box.Width / 2, box.Y + box.Height / 2)), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnZoomIn(object sender, RoutedEventArgs e) => ZoomAt(_zoom * 1.25, null);
@@ -332,6 +366,7 @@ public partial class AnnotateView : UserControl
 
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {
+        if (FrameWheel()) { e.Handled = true; return; }
         var mods = Keyboard.Modifiers;
         if (_stroking && (mods & ModifierKeys.Control) != 0 && _vm != null)
         {
@@ -389,6 +424,14 @@ public partial class AnnotateView : UserControl
         Flash(what, at);
     }
 
+    /// <summary>The Brushes list opened: scrolled to the brush in use.</summary>
+    private void OnBrushListOpened(BrushItem? b)
+    {
+        if (b == null) return;
+        Dispatcher.BeginInvoke(() => { if (_vm?.BrushList.FirstOrDefault(x => x.IsBrush && x.Index == b.Index) is { } row) BrushListBox.ScrollIntoView(row); },
+            System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
     /// <summary>A stroke taken in hand: its brush is shown in the Brushes list.</summary>
     private void OnBrushFollowed(BrushItem? b)
     {
@@ -421,6 +464,9 @@ public partial class AnnotateView : UserControl
         if (_vm == null || _space) return;
         var p = e.GetPosition(Overlay);
         if (_editor != null && !_vm.IsTypeMode) CommitEditor();
+        // the Artboard tool; with any other tool a click on an artboard brings it in front
+        if (FrameToolDown(p, e)) { e.Handled = true; return; }
+        if (_vm.HasFrames && _vm.FrameAt(p) is var fi && fi >= 0 && fi != _vm.CurrentFrame) _vm.CurrentFrame = fi;
         if (_vm.IsTypeMode) { TypeDown(p, e); return; }
         if (_vm.IsShapeMode)
         {
@@ -457,6 +503,7 @@ public partial class AnnotateView : UserControl
                 return;
             }
             _vm.BeginStroke(p, Pressure(e));
+            _strokeDownAt = p;
             if (_zoom < 0.5) _vm.LowZoomHint();
             Overlay.CaptureMouse();
             _stroking = true;
@@ -487,6 +534,7 @@ public partial class AnnotateView : UserControl
         if (_vm == null) return;
         var p = e.GetPosition(Overlay);
         _mouse = p;
+        if (_frameOp != null) { if (e.LeftButton == MouseButtonState.Pressed) FrameToolMove(p); else FrameToolUp(p); return; }
         if (_shapeFrom is { } sf0)
         {
             if (e.LeftButton != MouseButtonState.Pressed) { _shapeFrom = null; DrawLive(); return; }
@@ -533,6 +581,9 @@ public partial class AnnotateView : UserControl
         {
             // Ctrl held: the end of the stroke follows the mouse (smart smoothing), the point kept
             if (_vm.IsGrabbingTip || (Keyboard.Modifiers & ModifierKeys.Control) != 0) { _vm.GrabTip(p); return; }
+            // Shift: a straight line from where the stroke began (Shift+Alt: at steps of 15°)
+            bool straight = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            if (straight) { _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom, straight: true, snap: alt); return; }
             foreach (var q in Between(p)) _vm.ExtendStroke(q, Pressure(e), 0.6 / _zoom);
             _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom);
             return;
@@ -570,6 +621,7 @@ public partial class AnnotateView : UserControl
 
     private void OnOverlayUp(object sender, MouseButtonEventArgs e)
     {
+        if (FrameToolUp(e.GetPosition(Overlay))) { e.Handled = true; return; }
         if (TypeUp(e.GetPosition(Overlay))) { e.Handled = true; return; }
         if (_shapeFrom is { } sf && _vm != null)
         {
@@ -592,7 +644,12 @@ public partial class AnnotateView : UserControl
         if (_stroking)
         {
             _stroking = false;
-            _vm?.EndStroke(stay: (Keyboard.Modifiers & ModifierKeys.Shift) != 0, zoom: _zoom);
+            // Shift + click (no drag): a straight stroke from where the last one ended
+            bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+            var up = e.GetPosition(Overlay);
+            if (shift && _vm != null && (up - _strokeDownAt).Length * _zoom < 3)
+                _vm.ConnectFromLast(up, snap: (Keyboard.Modifiers & ModifierKeys.Alt) != 0);
+            _vm?.EndStroke(stay: shift, zoom: _zoom);
         }
         if (_fitEdit != null) { _fitEdit = null; _vm?.EndFitEdit(); }
         if (_curvDrag >= 0) { _curvDrag = -1; _vm?.EndCurvEdit(); }
@@ -631,6 +688,8 @@ public partial class AnnotateView : UserControl
             SelectDown(e.GetPosition(Overlay), e);
             return;
         }
+        // Design Mode: the menu of the artboard (Cut, Copy, Paste, Paste special, Arrange), like Illustrator's
+        if (_vm.IsDesign) { _rightMenuAt = e.GetPosition(Overlay); return; }
         // on a drawing: its letter (to check what the cut gave, or change it); on nothing: the next letter — when the button
         // is let go (the menu then stays open: it is not closed by the button coming up)
         _rightPending = e.GetPosition(Overlay);
@@ -642,8 +701,17 @@ public partial class AnnotateView : UserControl
     private List<Point>? _knife;
     private bool _rightDrag;
 
+    private Point? _rightMenuAt;
+
     private void OnOverlayRightUp(object sender, MouseButtonEventArgs e)
     {
+        if (_rightMenuAt is { } mp && _vm != null)
+        {
+            _rightMenuAt = null;
+            e.Handled = true;
+            ShowArtboardMenu(mp);
+            return;
+        }
         if (_rightPending is { } rp && !_rightDrag && _vm != null)
         {
             _rightPending = null;
@@ -659,6 +727,51 @@ public partial class AnnotateView : UserControl
         SelectUp(e.GetPosition(Overlay));
         if (Overlay.IsMouseCaptured) Overlay.ReleaseMouseCapture();
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// The artboard's menu (right click, Design Mode), like Illustrator's: Cut, Copy, Paste, Paste ▸ (in Front, in Back, in
+    /// Place), Arrange ▸ (to the Front, Forward, Backward, to the Back, to the Current Layer). A drawing not picked under the
+    /// mouse is picked first. What cannot be done now is greyed out.
+    /// </summary>
+    private void ShowArtboardMenu(Point at)
+    {
+        if (_vm == null) return;
+        if (_vm.HitAny(at, 4 / _zoom) is { } hit && !_vm.Selection.Contains(hit))
+        {
+            if (!_vm.IsSelectMode) _vm.UseSelect();
+            _vm.Selection.Clear();
+            _vm.PictureSelection.Clear();
+            _vm.Selection.Add(hit);
+            _vm.SyncLayerSelection();
+            Draw();
+        }
+        bool sel = _vm.HasSelection, paste = _vm.CanPasteAny;
+        var menu = new ContextMenu { PlacementTarget = Overlay, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+        MenuItem Item(string key, string gesture, bool on, Action act)
+        {
+            var mi = new MenuItem { Header = Loc.T(key), InputGestureText = gesture, IsEnabled = on };
+            mi.Click += (_, _) => { act(); Draw(); };
+            return mi;
+        }
+        menu.Items.Add(Item("Menu.Cut", "Ctrl+X", sel, () => _vm.CutSelection()));
+        menu.Items.Add(Item("Menu.Copy", "Ctrl+C", sel, () => _vm.CopySelection()));
+        menu.Items.Add(Item("Menu.Paste", "Ctrl+V", paste, () => _vm.PasteAny("center", at)));
+        var special = new MenuItem { Header = Loc.T("Menu.PasteSpecial"), IsEnabled = paste };
+        special.Items.Add(Item("Menu.PasteFront", "Ctrl+F", _vm.CanPaste, () => _vm.Paste("front", null)));
+        special.Items.Add(Item("Menu.PasteBack", "Ctrl+B", _vm.CanPaste, () => _vm.Paste("back", null)));
+        special.Items.Add(Item("Menu.PasteInPlace", "Shift+Ctrl+V", paste, () => _vm.PasteAny("inplace", null)));
+        menu.Items.Add(special);
+        menu.Items.Add(new Separator());
+        var arrange = new MenuItem { Header = Loc.T("Menu.Arrange"), IsEnabled = sel };
+        arrange.Items.Add(Item("Menu.BringFront", "Shift+Ctrl+]", _vm.CanArrange("front"), () => _vm.Arrange("front")));
+        arrange.Items.Add(Item("Menu.BringForward", "Ctrl+]", _vm.CanArrange("forward"), () => _vm.Arrange("forward")));
+        arrange.Items.Add(Item("Menu.SendBackward", "Ctrl+[", _vm.CanArrange("backward"), () => _vm.Arrange("backward")));
+        arrange.Items.Add(Item("Menu.SendBack", "Shift+Ctrl+[", _vm.CanArrange("back"), () => _vm.Arrange("back")));
+        arrange.Items.Add(new Separator());
+        arrange.Items.Add(Item("Menu.SendToLayer", "", _vm.CanSendToCurrentLayer, () => _vm.SendToCurrentLayer()));
+        menu.Items.Add(arrange);
+        menu.IsOpen = true;
     }
 
     /// <summary>
@@ -921,7 +1034,7 @@ public partial class AnnotateView : UserControl
         }
         else if (_tMode == "marquee" && _tMoved)
             _vm.SelectIn(new Rect(_tFrom, p), (Keyboard.Modifiers & ModifierKeys.Shift) != 0);
-        else if (_tMode is "move" or "scale" or "rotate") _vm.EndTransform();
+        else if (_tMode is "move" or "scale" or "rotate") { _vm.EndTransform(); UpdateWorld(); }
         _tMode = null;
         _altCopy = false;
         DrawLive();
@@ -1092,11 +1205,26 @@ public partial class AnnotateView : UserControl
             }, System.Windows.Threading.DispatcherPriority.Render);
             return;
         }
+        if (_vm.LiveRebuilt) { _vm.LiveRebuilt = false; DrawLive(); return; }
         if (!ReferenceEquals(_livePath.Data, _sweep.Group)) { DrawLive(); return; }
         for (int i = _sweep.Count; i < _vm.CurrentStroke.Count; i++) _sweep.Add(_vm.CurrentStroke[i]);
     }
 
     private bool _liveRebuild;
+
+    /// <summary>Shift / Alt pressed or let go while drawing: the stroke straight (to the mouse) or the hand's again.</summary>
+    private void RestraightenAfterKey()
+    {
+        if (_vm == null) return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_vm == null || !_stroking) return;
+            var m = Mouse.GetPosition(Overlay);
+            var mods = Keyboard.Modifiers;
+            _vm.StraightenStroke(m, (mods & ModifierKeys.Shift) != 0, (mods & ModifierKeys.Alt) != 0);
+        }, System.Windows.Threading.DispatcherPriority.Input);
+    }
+    private Point _strokeDownAt;
 
     // ------------------------------------------------------------------ Brushes panel
     private void OnBrushClick(object sender, MouseButtonEventArgs e)
@@ -1183,6 +1311,7 @@ public partial class AnnotateView : UserControl
         _vm == null ? Cursors.Arrow
         : _vm.AdjustReference && _vm.IsArtboard ? Cursors.SizeAll
         : _vm.IsSelectMode ? Cursors.Arrow
+        : _vm.IsArtboardMode ? Cursors.SizeAll
         : _vm.IsCurvatureMode ? CursorFactory.Curvature
         : _vm.IsTypeMode ? Cursors.IBeam
         : _vm.IsShapeMode ? Cursors.Cross
@@ -1235,6 +1364,9 @@ public partial class AnnotateView : UserControl
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool arrow = key is Key.Left or Key.Right or Key.Up or Key.Down;
+        if (key == Key.Escape && CancelFrameOp()) { e.Handled = true; return; }
+        // Shift (or Alt) pressed while drawing: the stroke turns straight at once, without waiting for the mouse
+        if (_stroking && key is Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) { RestraightenAfterKey(); e.Handled = key is Key.LeftAlt or Key.RightAlt; return; }
         // a shape being dragged: ↑ ↓ more or fewer sides / points (larger / smaller corners), ← → square / round corners
         if (_shapeFrom != null)
         {
@@ -1280,8 +1412,11 @@ public partial class AnnotateView : UserControl
             case Key.A when ctrl: _vm.SelectAll(); break;
             case Key.C when ctrl: _vm.CopySelection(); break;
             case Key.X when ctrl: _vm.CutSelection(); break;
-            case Key.V when ctrl && shift: _vm.Paste("inplace", null); break;
-            case Key.V when ctrl: _vm.Paste("center", ViewCenter()); break;
+            case Key.V when ctrl && shift: _vm.PasteAny("inplace", null); break;
+            case Key.V when ctrl: _vm.PasteAny("center", ViewCenter()); break;
+            // Object ▸ Arrange: Shift+Ctrl+] to the front, Ctrl+] a step forward, Ctrl+[ a step backward, Shift+Ctrl+[ to the back
+            case Key.OemCloseBrackets when ctrl: _vm.Arrange(shift ? "front" : "forward"); break;
+            case Key.OemOpenBrackets when ctrl: _vm.Arrange(shift ? "back" : "backward"); break;
             case Key.F when ctrl: _vm.Paste("front", null); break;
             case Key.B when ctrl: _vm.Paste("back", null); break;
             // Design Mode: Shift+X swaps the fill and stroke colours; X alone (let go without the wheel) brings the other square in front
@@ -1354,6 +1489,7 @@ public partial class AnnotateView : UserControl
             case "curvature": _vm.UseCurvature(); break;
             case "scissors": _vm.UseScissors(); break;
             case "knife": _vm.UseKnife(); break;
+            case "artboard": _vm.UseArtboard(); break;
             default: _vm.UseShape(id); break;
         }
     }
@@ -1395,6 +1531,7 @@ public partial class AnnotateView : UserControl
     private void OnKeyUp(object sender, KeyEventArgs e)
     {
         if (e.Key is Key.LeftCtrl or Key.RightCtrl) _vm?.EndCtrlBrush();
+        if (_stroking && (e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt) RestraightenAfterKey();
         if (_shapeFrom != null) Dispatcher.BeginInvoke(DrawLive, System.Windows.Threading.DispatcherPriority.Input);
         if ((e.Key == Key.System ? e.SystemKey : e.Key) is Key.LeftAlt or Key.RightAlt && _vm?.IsSelectMode == true && _mouse is { } am) UpdateSelectCursor(am);
         if (e.Key == Key.X)
@@ -1426,6 +1563,14 @@ public partial class AnnotateView : UserControl
         if (_vm?.Image is not { } img) { Live.Children.Clear(); return; }
         Overlay.Width = Live.Width = img.PixelWidth;
         Overlay.Height = Live.Height = img.PixelHeight;
+        // the whole pasteboard takes the mouse (what lies outside the page is picked and moved like the rest)
+        if (_world > 0)
+        {
+            var catcher = new Shapes.Rectangle { Width = _world, Height = _world, Fill = Brushes.Transparent };
+            Canvas.SetLeft(catcher, -_origin.X);
+            Canvas.SetTop(catcher, -_origin.Y);
+            Overlay.Children.Add(catcher);
+        }
         double px = 1 / _zoom;   // one screen pixel in picture units
         if (!_space && !_panning) Overlay.Cursor = ModeCursor();
 
@@ -1868,10 +2013,14 @@ public partial class AnnotateView : UserControl
     private void OnPanelTab(object sender, RoutedEventArgs e)
     {
         if (LayersList == null || ArtboardsList == null) return;
-        bool layers = LayersTab.IsChecked == true;
+        bool layers = LayersTab.IsChecked == true, frames = _vm?.HasFrames == true;
         LayersList.Visibility = LayersBar.Visibility = layers ? Visibility.Visible : Visibility.Collapsed;
-        ArtboardsList.Visibility = ArtboardsBar.Visibility = layers ? Visibility.Collapsed : Visibility.Visible;
-        if (!layers) _vm?.RefreshArtboards();
+        ArtboardsBar.Visibility = layers ? Visibility.Collapsed : Visibility.Visible;
+        // Design Mode: the artboards of the document; Knowledge Studio: its handwritten artboards
+        FramesList.Visibility = !layers && frames ? Visibility.Visible : Visibility.Collapsed;
+        ArtboardsList.Visibility = !layers && !frames ? Visibility.Visible : Visibility.Collapsed;
+        if (!layers && !frames) _vm?.RefreshArtboards();
+        if (!layers && frames) _vm?.RefreshFrames();
     }
 
     private Point? _rowDown;
@@ -1881,8 +2030,7 @@ public partial class AnnotateView : UserControl
     {
         if (_vm == null || (sender as FrameworkElement)?.DataContext is not LayerRow r) return;
         if (e.ClickCount == 2) { _vm.RenameRow(r); e.Handled = true; return; }
-        bool add = (Keyboard.Modifiers & (ModifierKeys.Shift | ModifierKeys.Control)) != 0;
-        _vm.ClickRow(r, add);
+        _vm.ClickRow(r, shift: (Keyboard.Modifiers & ModifierKeys.Shift) != 0, ctrl: (Keyboard.Modifiers & ModifierKeys.Control) != 0);
         _rowDown = e.GetPosition(LayersList);
         _rowDrag = r;
     }
@@ -1991,6 +2139,54 @@ public partial class AnnotateView : UserControl
     {
         LayersTab.IsChecked = true;
         Dispatcher.BeginInvoke(() => LayersList.ScrollIntoView(row), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    /// <summary>+ of the Artboards panel: Design Mode, a new artboard beside the one in front (Alt: of a size typed in); else a new handwritten artboard.</summary>
+    private void OnArtboardsPlus(object sender, RoutedEventArgs e)
+    {
+        if (_vm == null) return;
+        if (!_vm.HasFrames) { _vm.NewArtboardCommand.Execute(null); return; }
+        if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+        {
+            var cur = _vm.CurrentFrameRect;
+            if (_vm.AskName?.Invoke(Loc.T("Artboards.Size"), $"{cur.Width:0} x {cur.Height:0}") is not { } t) return;
+            var parts = t.ToLowerInvariant().Replace("×", "x").Replace("px", "").Split('x', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2 && double.TryParse(parts[0], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w)
+                && double.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h))
+                _vm.AddFrameOfSize(Math.Clamp(w, 1, 20000), Math.Clamp(h, 1, 20000), null);
+            return;
+        }
+        _vm.AddFrame("right");
+    }
+
+    private Point? _frameRowDown;
+    private FrameRow? _frameRowDrag;
+
+    private void OnFrameRowDown(object sender, MouseButtonEventArgs e)
+    {
+        if (_vm == null || (sender as FrameworkElement)?.DataContext is not FrameRow r) return;
+        if (e.ClickCount == 2) { _vm.RenameFrame(r.Index); e.Handled = true; return; }
+        _vm.CurrentFrame = r.Index;
+        var rect = _vm.FrameRects()[r.Index];
+        CenterOn(new Point(rect.X + rect.Width / 2, rect.Y + rect.Height / 2));
+        _frameRowDown = e.GetPosition(FramesList);
+        _frameRowDrag = r;
+    }
+
+    private void OnFrameRowMove(object sender, MouseEventArgs e)
+    {
+        if (_frameRowDown is not { } d || _frameRowDrag is not { } r || e.LeftButton != MouseButtonState.Pressed) { _frameRowDown = null; return; }
+        if ((e.GetPosition(FramesList) - d).Length < 5) return;
+        _frameRowDown = null;
+        try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(typeof(FrameRow), r), DragDropEffects.Move); } catch { }
+        _frameRowDrag = null;
+    }
+
+    private void OnFrameRowDrop(object sender, DragEventArgs e)
+    {
+        if (_vm == null || e.Data.GetData(typeof(FrameRow)) is not FrameRow from || (sender as FrameworkElement)?.DataContext is not FrameRow to) return;
+        _vm.MoveFrameInList(from.Index, to.Index);
+        e.Handled = true;
     }
 
     private void OnArtboardRowDown(object sender, MouseButtonEventArgs e)

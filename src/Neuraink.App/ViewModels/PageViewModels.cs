@@ -607,6 +607,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     private bool _loading;
 
     /// <summary>The NEURAINK colours first, then the Windows accent palette.</summary>
+    /// <summary>What the program opens on: home | last.</summary>
+    public string StartPage
+    {
+        get => _main.Settings.StartPage;
+        set { if (value is "home" or "last") { _main.Settings.StartPage = value; _main.SaveSettings(); OnPropertyChanged(); } }
+    }
+
     public static readonly string[] BrandColors = ["#7C5CFF", "#5B8CFF", "#00B7C3", "#10B981", "#C9A227", "#F59E0B", "#F43F5E", "#E3008C"];
 
     public List<AccentSwatch> AccentPalette { get; } =

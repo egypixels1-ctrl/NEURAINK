@@ -98,7 +98,8 @@ public sealed partial class AnnotateViewModel
         double y = Math.Clamp((_board.Height - h) / 2 + step, 0, Math.Max(0, _board.Height - h));
         // dropped from Explorer: its middle where it was let go
         if (at is { } c) { x = c.X - w / 2; y = c.Y - h / 2; }
-        var data = new RefPicture { File = file, X = x, Y = y, Scale = sc, Name = Path.GetFileNameWithoutExtension(file), Layer = CurrentLayerId };
+        // Design Mode: a picture is part of the work (shown whole); Knowledge Studio: a faint reference to trace over
+        var data = new RefPicture { File = file, X = x, Y = y, Scale = sc, Name = Path.GetFileNameWithoutExtension(file), Layer = CurrentLayerId, Opacity = IsDesign ? 1 : null };
         _board.Pictures.Add(data);
         var pic = new PlacedPicture { Data = data, Image = img };
         Pictures.Add(pic);
@@ -179,15 +180,18 @@ public sealed partial class AnnotateViewModel
         NotifyReference();
     }
 
-    /// <summary>The pictures as text, for undo.</summary>
-    private string PicturesState() => _board == null ? "" : System.Text.Json.JsonSerializer.Serialize(_board.Pictures);
+    /// <summary>The pictures (and the artboards of a Design Mode document) as text, for undo.</summary>
+    private string PicturesState() => _board == null ? "" :
+        System.Text.Json.JsonSerializer.Serialize(_board.Pictures) + "\u0001" + System.Text.Json.JsonSerializer.Serialize(_board.Frames);
 
     private void RestorePictures(string? state)
     {
         if (_board == null || state == null || state == PicturesState()) return;
         try
         {
-            var list = System.Text.Json.JsonSerializer.Deserialize<List<RefPicture>>(state) ?? [];
+            var parts = state.Split('\u0001');
+            var list = System.Text.Json.JsonSerializer.Deserialize<List<RefPicture>>(parts[0]) ?? [];
+            if (parts.Length > 1) { _board.Frames = System.Text.Json.JsonSerializer.Deserialize<List<BoardFrame>>(parts[1]); FramesChanged(); }
             var images = Pictures.Where(p => p.Image != null).GroupBy(p => p.Data.File).ToDictionary(g => g.Key, g => g.First().Image);
             _board.Pictures = list;
             Pictures.Clear();

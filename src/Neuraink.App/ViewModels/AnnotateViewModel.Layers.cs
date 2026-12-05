@@ -218,24 +218,59 @@ public sealed partial class AnnotateViewModel
     }
 
     // ------------------------------------------------------------------ what the rows do
-    /// <summary>A click on a row: its drawing (or group, picture) picked on the artboard (Shift / Ctrl: added); a layer becomes current.</summary>
-    public void ClickRow(LayerRow r, bool add)
+    /// <summary>Where a Shift-click range starts (the row clicked last without Shift): what it shows, as rows are made again.</summary>
+    private (string Kind, Segment? Seg, int? Group, int Layer, PlacedPicture? Pic)? _rowAnchor;
+
+    private static (string, Segment?, int?, int, PlacedPicture?) KeyOf(LayerRow r) => (r.Kind, r.Seg, r.GroupId, r.LayerId, r.Pic);
+
+    /// <summary>
+    /// A click on a row (like Illustrator's Layers panel): its drawing (or group, picture) picked on the artboard. Ctrl: added or
+    /// taken away; Shift: everything from the row clicked last to this one, as the list shows them (Ctrl+Shift: added to what is
+    /// picked). A group open in the list counts by its rows; a folded one as one. A layer becomes current.
+    /// </summary>
+    public void ClickRow(LayerRow r, bool add) => ClickRow(r, shift: false, ctrl: add);
+
+    public void ClickRow(LayerRow r, bool shift, bool ctrl)
     {
-        if (r.IsLayer) { _currentLayer = r.LayerId; SyncLayerSelection(); return; }
+        if (r.IsLayer) { _currentLayer = r.LayerId; _rowAnchor = KeyOf(r); SyncLayerSelection(); return; }
         _currentLayer = r.LayerId;
         if (EditMode != "select") { EditMode = "select"; NotifyModeButtons(); }
-        if (!add) { Selection.Clear(); PictureSelection.Clear(); SelectedOrder = 0; }
-        void Toggle(Segment s) { if (add && Selection.Contains(s)) Selection.Remove(s); else if (!Selection.Contains(s)) Selection.Add(s); }
+        int anchor = _rowAnchor is { } k ? LayerRows.ToList().FindIndex(x => KeyOf(x) == k) : -1;
+        if (shift && anchor >= 0)
+        {
+            int at = LayerRows.IndexOf(r);
+            if (!ctrl) { Selection.Clear(); PictureSelection.Clear(); SelectedOrder = 0; }
+            for (int i = Math.Min(anchor, at); i <= Math.Max(anchor, at); i++) Pick(LayerRows[i], toggle: false, range: true);
+            SyncLayerSelection();
+            Redraw?.Invoke();
+            return;
+        }
+        if (!ctrl) { Selection.Clear(); PictureSelection.Clear(); SelectedOrder = 0; }
+        Pick(r, toggle: ctrl);
+        _rowAnchor = KeyOf(r);
+        SyncLayerSelection();
+        Redraw?.Invoke();
+    }
+
+    /// <summary>A row's drawings picked (toggle: taken away when they already are).</summary>
+    private void Pick(LayerRow r, bool toggle, bool range = false)
+    {
+        void Toggle(Segment s)
+        {
+            if (range && IsFrozen(s)) return;
+            if (toggle && Selection.Contains(s)) Selection.Remove(s); else if (!Selection.Contains(s)) Selection.Add(s);
+        }
         switch (r.Kind)
         {
             case "item" when r.Seg != null: Toggle(r.Seg); break;
+            // an open group is picked by its rows (they are in the range too)
+            case "group" when !toggle && r.Expanded && r.HasChildren: break;
             case "group": foreach (var s in Ann.Segments.Where(x => x.Group == r.GroupId && x.Layer == r.LayerId)) Toggle(s); break;
             case "picture" when r.Pic != null:
-                if (add && PictureSelection.Contains(r.Pic)) PictureSelection.Remove(r.Pic); else if (!PictureSelection.Contains(r.Pic)) PictureSelection.Add(r.Pic);
+                if (range && (r.Pic.Data.Hidden || r.Pic.Data.Locked)) return;
+                if (toggle && PictureSelection.Contains(r.Pic)) PictureSelection.Remove(r.Pic); else if (!PictureSelection.Contains(r.Pic)) PictureSelection.Add(r.Pic);
                 break;
         }
-        SyncLayerSelection();
-        Redraw?.Invoke();
     }
 
     [RelayCommand]
@@ -579,6 +614,7 @@ public sealed partial class AnnotateViewModel
             catch { }
             ArtboardRows.Add(new ArtboardRow { Board = b, Thumb = thumb, IsOpen = Tabs.Any(t => t.Id == b.Id) });
         }
+        OnPropertyChanged(nameof(ArtboardsCount));
     }
 
     [RelayCommand]

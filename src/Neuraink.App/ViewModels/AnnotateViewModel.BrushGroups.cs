@@ -14,17 +14,27 @@ public sealed partial class AnnotateViewModel
     private readonly HashSet<BrushTip> _markedBrushes = [];
 
     /// <summary>The brush in use (the one row shown when the list is folded).</summary>
-    public BrushItem? BrushInUse => BrushList.FirstOrDefault(b => b.IsSelected)
+    /// <summary>The brush in use (the folded list shows it): the one drawing now, even inside a folded group.</summary>
+    public BrushItem? BrushInUse => BrushList.FirstOrDefault(b => b.IsBrush && b.Index == _main.Settings.BrushIndex)
         ?? (_main.Settings.Brushes.Count > 0 ? new BrushItem { Tip = Tip, Index = _main.Settings.BrushIndex } : null);
 
     /// <summary>The Brushes card: the list open (folded, the brush's settings stay).</summary>
     public bool BrushesOpen
     {
         get => !_main.Settings.BrushesFolded;
-        set { _main.Settings.BrushesFolded = !value; OnPropertyChanged(); _main.SaveSettings(); }
+        set
+        {
+            _main.Settings.BrushesFolded = !value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(BrushInUse));
+            _main.SaveSettings();
+            // opened: the list shows the brush in use (scrolled to it)
+            if (value) BrushListOpened?.Invoke(BrushInUse);
+        }
     }
 
     [RelayCommand] private void ToggleBrushes() => BrushesOpen = !BrushesOpen;
+    public event Action<BrushItem?>? BrushListOpened;
 
     /// <summary>
     /// The order of the list: a group's brushes together (where its first brush is), then the pinned brushes back at their

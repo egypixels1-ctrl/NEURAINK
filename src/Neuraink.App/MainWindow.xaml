@@ -10,6 +10,7 @@
         FontFamily="Segoe UI Variable Text, Segoe UI">
     <Window.Resources>
         <DataTemplate DataType="{x:Type vm:DashboardViewModel}"><views:DashboardView /></DataTemplate>
+        <DataTemplate DataType="{x:Type vm:HomeViewModel}"><views:HomeView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LibraryViewModel}"><views:LibraryView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:AnnotateViewModel}"><views:AnnotateView /></DataTemplate>
         <DataTemplate DataType="{x:Type vm:LettersViewModel}"><views:LettersView /></DataTemplate>
@@ -60,6 +61,28 @@
                 <!-- the logo only, then File and the pages: plain words, no icons -->
                 <Image DockPanel.Dock="Left" Source="pack://application:,,,/NEURAINK;component/Assets/neuraink.png" Width="20" Height="20" Margin="12,0,8,0"
                        RenderOptions.BitmapScalingMode="HighQuality" ToolTip="NEURAINK" />
+                <!-- Home (like Illustrator's house by its logo) -->
+                <Button x:Name="HomeButton" DockPanel.Dock="Left" Focusable="False" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Command="{Binding GoHomeCommand}"
+                        ToolTip="{DynamicResource Nav.Home}">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="Box" Background="Transparent" Width="34">
+                                <TextBlock x:Name="Glyph" Style="{StaticResource Icon}" Text="&#xE80F;" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.75"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Box" Property="Background" Value="#18808080" />
+                                    <Setter TargetName="Glyph" Property="Opacity" Value="1" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding Nav[0].IsSelected}" Value="True">
+                                    <Setter TargetName="Glyph" Property="Opacity" Value="1" />
+                                    <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource BrandBrush}" />
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
                 <!-- File: a word like the pages; its menu opens under it -->
                 <Button x:Name="FileButton" DockPanel.Dock="Left" Focusable="False" Cursor="Hand" WindowChrome.IsHitTestVisibleInChrome="True" Click="OnFileMenu">
                     <Button.Template>
@@ -96,11 +119,6 @@
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Place}" InputGestureText="Shift+Ctrl+P" Command="{Binding FilePlaceCommand}" />
                         <MenuItem Header="{DynamicResource Menu.ExportDots}" InputGestureText="Ctrl+E" Command="{Binding FileExportCommand}" />
-                        <MenuItem Header="{DynamicResource Menu.PngSize}">
-                            <MenuItem Header="×1" IsCheckable="False" IsChecked="{Binding PngScale1, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="1" />
-                            <MenuItem Header="×2" IsCheckable="False" IsChecked="{Binding PngScale2, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="2" />
-                            <MenuItem Header="×4" IsCheckable="False" IsChecked="{Binding PngScale4, Mode=OneWay}" Command="{Binding FilePngScaleCommand}" CommandParameter="4" />
-                        </MenuItem>
                         <MenuItem Header="{DynamicResource Menu.ChangeStyle}" Command="{Binding FileChangeStyleCommand}" />
                         <Separator />
                         <MenuItem Header="{DynamicResource Menu.Close}" InputGestureText="Ctrl+W" Command="{Binding FileCloseCommand}" />
@@ -114,7 +132,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}"
-                                    Focusable="False" Cursor="Hand">
+                                    Focusable="False" Cursor="Hand" Visibility="{Binding IsHidden, Converter={StaticResource InverseBoolToVis}}">
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <!-- the page open: a line along the foot of the bar, a little below its word -->
@@ -157,7 +175,7 @@
                 <Style TargetType="ContentControl">
                     <Setter Property="Margin" Value="40,18,32,20" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsStudio}" Value="True"><Setter Property="Margin" Value="0" /></DataTrigger>
+                        <DataTrigger Binding="{Binding IsFullPage}" Value="True"><Setter Property="Margin" Value="0" /></DataTrigger>
                     </Style.Triggers>
                 </Style>
             </ContentControl.Style>

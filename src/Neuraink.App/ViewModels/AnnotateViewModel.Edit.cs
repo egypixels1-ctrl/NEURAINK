@@ -64,6 +64,7 @@ public sealed partial class AnnotateViewModel
         _clipSegments = JsonSerializer.Serialize(segs);
         _clipPictures = PictureSelection.Select(p => p.Data.Copy()).ToList();
         _clipBounds = SelectionBounds();
+        CopyToWindows();
         return true;
     }
 

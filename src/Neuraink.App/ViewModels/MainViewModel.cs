@@ -20,6 +20,8 @@ public sealed partial class NavItem : ObservableObject
     public bool IsSoon { get; init; }
     /// <summary>A menu of the bar (View) instead of a page: a click opens it.</summary>
     public bool IsMenu { get; init; }
+    /// <summary>Not in the bar (Home: opened from its own icon by the logo).</summary>
+    public bool IsHidden { get; init; }
     public bool IsEnabled => !IsSoon;
     /// <summary>The first row (Dashboard) carries the arrow that folds the menu.</summary>
     public bool IsFirst { get; init; }
@@ -100,6 +102,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (NewArtboard(a.Text, a.Width, a.Height, a.Design, a.Background) is not { } item || Artboards.Get(item.Id) is not { } b) return null;
         b.Pictures = a.Pictures.Select(p => p.Copy()).ToList();
         b.RefOpacity = a.RefOpacity;
+        b.Frames = a.Frames?.Select(f => f.Copy()).ToList();
         Artboards.Save(b);
         if (Annotations.Load(id) is { } ann)
         {
@@ -124,6 +127,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public DashboardViewModel Dashboard { get; }
     public LibraryViewModel LibraryPage { get; }
+    /// <summary>The Home screen (like Illustrator's): new file, open, the sizes to start fast, the recent works.</summary>
+    public HomeViewModel Home { get; }
     public AnnotateViewModel Annotate { get; }
     /// <summary>Design Mode: the same studio for one's own documents (File ▸ New Document), apart from the training.</summary>
     public AnnotateViewModel Design { get; }
@@ -162,6 +167,7 @@ public sealed partial class MainViewModel : ObservableObject
         Settings = settings;
         LoadData();
         Dashboard = new DashboardViewModel(this);
+        Home = new HomeViewModel(this);
         LibraryPage = new LibraryViewModel(this);
         Annotate = new AnnotateViewModel(this);
         Design = new AnnotateViewModel(this, design: true);
@@ -170,8 +176,8 @@ public sealed partial class MainViewModel : ObservableObject
         OrnamentsPage = new MarksViewModel(this, "ornament");
         SettingsPage = new SettingsViewModel(this);
 
-        // the top bar: Knowledge Studio right after the Dashboard; the Letter Library is a page of the Library now
-        Nav.Add(new NavItem { Key = "Nav.Dashboard", Glyph = "\uE9D2", Page = () => Dashboard, IsFirst = true });
+        // the top bar: Home is its icon by the logo; the Dashboard is the first page of the Library now (left of the Gallery)
+        Nav.Add(new NavItem { Key = "Nav.Home", Glyph = "\uE80F", Page = () => Home, IsFirst = true, IsHidden = true });
         Nav.Add(new NavItem { Key = "Nav.Annotate", Glyph = "\uE70F", IconKey = "BrainGeometry", Page = () => Annotate });
         Nav.Add(new NavItem { Key = "Nav.Design", Glyph = "\uE790", Page = () => Design });
         Nav.Add(new NavItem { Key = "Nav.Library", Glyph = "\uE8F1", Page = SectionPage });
@@ -179,13 +185,16 @@ public sealed partial class MainViewModel : ObservableObject
         Nav.Add(new NavItem { Key = "Nav.Train", Glyph = "\uE99A", Page = () => null, IsSoon = true });
         Nav.Add(new NavItem { Key = "Menu.View", Glyph = "\uE890", Page = () => null, IsMenu = true });
         Nav.Add(new NavItem { Key = "Nav.Settings", Glyph = "\uE713", Page = () => SettingsPage });
-        foreach (var (key, title) in new[] { ("pieces", "LibTab.Pieces"), ("letters", "Nav.Letters"), ("tashkeel", "LibTab.Tashkeel"), ("ornaments", "LibTab.Ornaments") })
+        foreach (var (key, title) in new[] { ("dashboard", "Nav.Dashboard"), ("pieces", "LibTab.Pieces"), ("letters", "Nav.Letters"), ("tashkeel", "LibTab.Tashkeel"), ("ornaments", "LibTab.Ornaments") })
             LibrarySections.Add(new SectionItem { Key = key, TitleKey = title, IsSelected = key == "pieces" });
 
         LanguageService.Changed += () => { foreach (var n in Nav) n.Refresh(); foreach (var x in LibrarySections) x.Refresh(); RefreshCounts(); };
         RefreshCounts();
-        SelectedNav = Nav[0];
         LoadRecent();
+        // the program opens on Home, or (Settings) on the page shown when it was closed
+        var last = Settings.StartPage == "last" ? Settings.LastPage : "";
+        if (last.StartsWith("lib:")) ShowSection(last[4..]);
+        else SelectedNav = Nav.FirstOrDefault(n => n.Key == last && !n.IsSoon && !n.IsMenu) ?? Nav[0];
     }
 
     /// <summary>(Re)opens the library, the annotations and the letter library from the paths in Settings.</summary>
@@ -261,6 +270,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         _shownNav = value;
         foreach (var n in Nav) n.IsSelected = n == value;
+        Settings.LastPage = value.Key == "Nav.Library" ? "lib:" + _librarySection : value.Key;
         var page = value.Page();
         RefreshPage(page);
         if (page is AnnotateViewModel studio && studio.Item == null && studio.Tabs.Count == 0 && !studio.NoTabs) studio.RestoreTabs();
@@ -270,13 +280,20 @@ public sealed partial class MainViewModel : ObservableObject
     private void RefreshPage(object? page)
     {
         if (page == Dashboard) Dashboard.Refresh();
+        if (page == Home) Home.Refresh();
         if (page == LettersPage) LettersPage.Refresh();
         if (page is MarksViewModel marks) marks.Refresh();
     }
 
     /// <summary>Knowledge Studio keeps its own margins; the other pages stand a little further from the window's edge.</summary>
     public bool IsStudio => CurrentPage is AnnotateViewModel;
-    partial void OnCurrentPageChanged(object? value) => OnPropertyChanged(nameof(IsStudio));
+    /// <summary>Pages without the window's margins (the studios, Home).</summary>
+    public bool IsFullPage => CurrentPage is AnnotateViewModel or HomeViewModel;
+    partial void OnCurrentPageChanged(object? value) { OnPropertyChanged(nameof(IsStudio)); OnPropertyChanged(nameof(IsFullPage)); }
+
+    /// <summary>The house by the logo: the Home screen.</summary>
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void GoHome() => SelectedNav = Nav[0];
 
     /// <summary>A page name clicked in the top bar (Library: always its Pieces).</summary>
     [CommunityToolkit.Mvvm.Input.RelayCommand]
@@ -295,7 +312,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private object? SectionPage() => _librarySection switch
     {
-        "letters" => LettersPage, "tashkeel" => TashkeelPage, "ornaments" => OrnamentsPage, _ => LibraryPage,
+        "dashboard" => Dashboard, "letters" => LettersPage, "tashkeel" => TashkeelPage, "ornaments" => OrnamentsPage, _ => LibraryPage,
     };
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
@@ -305,6 +322,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         _librarySection = key;
         foreach (var x in LibrarySections) x.IsSelected = x.Key == key;
+        Settings.LastPage = "lib:" + key;
         if (LibraryNav is not { } nav) return;
         if (SelectedNav == nav)
         {
@@ -322,6 +340,30 @@ public sealed partial class MainViewModel : ObservableObject
     {
         RecentFiles.Clear();
         foreach (var f in Settings.RecentFiles.Where(System.IO.File.Exists).Take(10)) RecentFiles.Add(new RecentFile(f));
+    }
+
+    /// <summary>A document saved or opened: File ▸ Open Recent, and the Home screen's Recent (as a work of its studio).</summary>
+    public void RememberFile(string path, string kind)
+    {
+        RememberWork(new RecentWork { Path = path, Kind = kind });
+        RememberFile(path);
+    }
+
+    /// <summary>A design of Knowledge Studio opened: the Home screen's Recent.</summary>
+    public void RememberPiece(int id)
+    {
+        if (id <= 0) return;
+        RememberWork(new RecentWork { Id = id, Kind = "knowledge" });
+        SaveSettings();
+    }
+
+    private void RememberWork(RecentWork w)
+    {
+        var list = Settings.RecentWork;
+        list.RemoveAll(r => w.Path != null ? string.Equals(r.Path, w.Path, StringComparison.OrdinalIgnoreCase) : r.Path == null && r.Id == w.Id);
+        list.Insert(0, w);
+        if (list.Count > 40) list.RemoveRange(40, list.Count - 40);
+        Home.Changed();
     }
 
     public void RememberFile(string path)
@@ -373,7 +415,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
         if (Views.NewDocumentWindow.Ask(this) is not { } r) return;
         Go(Design);
-        Design.NewDocument(r.Name, r.Width, r.Height, r.Background);
+        Design.NewDocument(r.Name, r.Width, r.Height, r.Background, r.Artboards);
     }
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
@@ -452,6 +494,7 @@ public sealed partial class MainViewModel : ObservableObject
     public void Go(object page)
     {
         if (page == LibraryPage) { ShowSection("pieces"); return; }
+        if (page == Dashboard) { ShowSection("dashboard"); return; }
         if (page == LettersPage) { ShowSection("letters"); return; }
         if (page == TashkeelPage) { ShowSection("tashkeel"); return; }
         if (page == OrnamentsPage) { ShowSection("ornaments"); return; }

@@ -195,6 +195,20 @@
                 </StackPanel>
             </Border>
 
+            <!-- ========== Start: what the program opens on ========== -->
+            <Border Style="{StaticResource Card}" Margin="0,0,0,14">
+                <DockPanel>
+                    <ComboBox DockPanel.Dock="Right" Width="220" VerticalAlignment="Center" SelectedValuePath="Tag" SelectedValue="{Binding StartPage}">
+                        <ComboBoxItem Tag="home" Content="{DynamicResource Set.StartHome}" />
+                        <ComboBoxItem Tag="last" Content="{DynamicResource Set.StartLast}" />
+                    </ComboBox>
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource Set.Start}" Style="{StaticResource SectionTitle}" Margin="0,0,0,2" />
+                        <TextBlock Text="{DynamicResource Set.StartHint}" Style="{StaticResource Muted}" FontSize="12" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
             <!-- ========== Keyboard shortcuts (a list that opens, with a search) ========== -->
             <Border Style="{StaticResource Card}" Margin="0,0,0,14">
                 <StackPanel>

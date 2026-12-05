@@ -95,12 +95,12 @@ public static class DocumentFiles
     /// filled shape, each with its own opacity — with the NEURAINK data embedded in it (an attached file "neuraink.json",
     /// compressed). Without <paramref name="data"/> it is a plain PDF (File ▸ Export).
     /// </summary>
-    public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data, Color? page = null)
+    public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data, Color? page = null,
+        IReadOnlyList<Rect>? artboards = null)
     {
+        // the pages: one per artboard (Illustrator opens the first; a PDF shows them all), each cut from the same drawing
+        IReadOnlyList<Rect> pages = artboards is { Count: > 0 } ? artboards : new List<Rect> { new Rect(0, 0, width, height) };
         var c = new StringBuilder();
-        // the page (white; a Design Mode document its own colour, or none when transparent)
-        var pc = data?.Design == true ? page : page ?? Colors.White;
-        if (pc is { } pg0) c.Append(F(pg0.R / 255.0)).Append(' ').Append(F(pg0.G / 255.0)).Append(' ').Append(F(pg0.B / 255.0)).Append(" rg 0 0 ").Append(F(width * K)).Append(' ').Append(F(height * K)).Append(" re f\n");
         var states = new SortedSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < pictures.Count; i++)
         {
@@ -128,7 +128,17 @@ public static class DocumentFiles
             c.Append(shape.NoFill ? (shape.HasStroke ? "S\n" : "n\n") : shape.HasStroke ? (odd ? "B*\n" : "B\n") : odd ? "f*\n" : "f\n");
             if (faded) c.Append("Q\n");
         }
-        var content = Encoding.ASCII.GetBytes(c.ToString());
+        var drawing = c.ToString();
+        // the page (white; a Design Mode document its own colour, or none when transparent), then the drawing moved onto it
+        var pc = data?.Design == true ? page : page ?? Colors.White;
+        var contents = new List<byte[]>();
+        foreach (var f in pages)
+        {
+            var pc0 = new StringBuilder();
+            if (pc is { } pg0) pc0.Append(F(pg0.R / 255.0)).Append(' ').Append(F(pg0.G / 255.0)).Append(' ').Append(F(pg0.B / 255.0)).Append(" rg 0 0 ").Append(F(f.Width * K)).Append(' ').Append(F(f.Height * K)).Append(" re f\n");
+            pc0.Append("q 1 0 0 1 ").Append(F(-f.X * K)).Append(' ').Append(F((f.Height + f.Y - height) * K)).Append(" cm\n").Append(drawing).Append("Q\n");
+            contents.Add(Encoding.ASCII.GetBytes(pc0.ToString()));
+        }
 
         byte[]? packed = null;
         if (data != null)
@@ -139,21 +149,25 @@ public static class DocumentFiles
             packed = ms.ToArray();
         }
 
-        // objects: 1 catalog, 2 pages, 3 page, 4 content, [5 file spec, 6 embedded data], then the pictures
-        int firstPic = packed != null ? 7 : 5;
+        // objects: 1 catalog, 2 pages, then a page and its content for each artboard, [file spec, embedded data], then the pictures
+        int n = pages.Count, firstExtra = 3 + 2 * n, firstPic = firstExtra + (packed != null ? 2 : 0);
         var xobjects = string.Join(" ", pictures.Select((_, i) => $"/Im{i + 1} {firstPic + i} 0 R"));
         var gstates = string.Join(" ", states.Select(g => $"/{g} << /ca {F(int.Parse(g[2..], CultureInfo.InvariantCulture) / 1000.0)} /CA {F(int.Parse(g[2..], CultureInfo.InvariantCulture) / 1000.0)} >>"));
+        var kids = string.Join(" ", Enumerable.Range(0, n).Select(i => $"{3 + 2 * i} 0 R"));
         var objs = new List<(string Dict, byte[]? Stream)>
         {
-            (packed != null ? "<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(neuraink.json) 5 0 R] >> >> >>" : "<< /Type /Catalog /Pages 2 0 R >>", null),
-            ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>", null),
-            ($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {F(width * K)} {F(height * K)}] /Contents 4 0 R " +
-             $"/Resources << /ExtGState << {gstates} >> /XObject << {xobjects} >> >> >>", null),
-            ($"<< /Length {content.Length} >>", content),
+            (packed != null ? $"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(neuraink.json) {firstExtra} 0 R] >> >> >>" : "<< /Type /Catalog /Pages 2 0 R >>", null),
+            ($"<< /Type /Pages /Kids [{kids}] /Count {n} >>", null),
         };
+        for (int i = 0; i < n; i++)
+        {
+            objs.Add(($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {F(pages[i].Width * K)} {F(pages[i].Height * K)}] /Contents {4 + 2 * i} 0 R " +
+                      $"/Resources << /ExtGState << {gstates} >> /XObject << {xobjects} >> >> >>", null));
+            objs.Add(($"<< /Length {contents[i].Length} >>", contents[i]));
+        }
         if (packed != null)
         {
-            objs.Add(("<< /Type /Filespec /F (neuraink.json) /UF (neuraink.json) /EF << /F 6 0 R >> /Desc (NEURAINK document data) >>", null));
+            objs.Add(($"<< /Type /Filespec /F (neuraink.json) /UF (neuraink.json) /EF << /F {firstExtra + 1} 0 R >> /Desc (NEURAINK document data) >>", null));
             objs.Add(($"<< /Type /EmbeddedFile /Subtype /application#2Fjson /NEURAINK 1 /Filter /FlateDecode /Length {packed.Length} >>", packed));
         }
         foreach (var p in pictures)
@@ -225,11 +239,13 @@ public static class DocumentFiles
     }
 
     /// <summary>The drawings as an SVG (black filled shapes on the page's size).</summary>
-    public static void SaveSvg(string path, IEnumerable<Shape> shapes, double width, double height)
+    public static void SaveSvg(string path, IEnumerable<Shape> shapes, double width, double height, Rect? box = null)
     {
+        // an artboard of a Design Mode document: the picture is cut to it
+        var b = box ?? new Rect(0, 0, width, height);
         var sb = new StringBuilder();
         sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-        sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(width)}\" height=\"{F(height)}\" viewBox=\"0 0 {F(width)} {F(height)}\">\n");
+        sb.Append($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{F(b.Width)}\" height=\"{F(b.Height)}\" viewBox=\"{F(b.X)} {F(b.Y)} {F(b.Width)} {F(b.Height)}\">\n");
         sb.Append("<!-- NEURAINK -->\n");
         foreach (var item in shapes)
         {
@@ -252,16 +268,30 @@ public static class DocumentFiles
     }
 
     /// <summary>The drawings as a PNG, black on a transparent page, at a scale (×1, ×2, ×4).</summary>
-    public static void SavePng(string path, IEnumerable<Shape> shapes, double width, double height, double scale, bool transparent = true, Rect? crop = null)
+    public static void SavePng(string path, IEnumerable<Shape> shapes, double width, double height, double scale, bool transparent = true, Rect? crop = null) =>
+        SavePng(path, shapes, crop ?? new Rect(0, 0, width, height), scale, transparent ? null : Colors.White, smooth: true, interlaced: false, ppi: 96 * scale);
+
+    /// <summary>The picture of a PNG (the export, and the preview of PNG Options).</summary>
+    /// <summary>A picture placed on the artboard, for a PNG (under the drawings).</summary>
+    public sealed record Placed(BitmapSource Image, Rect At, double Opacity = 1);
+
+    public static BitmapSource RenderPng(IEnumerable<Shape> shapes, Rect box, double scale, Color? background, bool smooth, double ppi = 96, IEnumerable<Placed>? pictures = null)
     {
-        var box = crop ?? new Rect(0, 0, width, height);
         int w = Math.Max(1, (int)Math.Round(box.Width * scale)), h = Math.Max(1, (int)Math.Round(box.Height * scale));
         var dv = new DrawingVisual();
+        // None: the edges pixel by pixel, without smoothing
+        if (!smooth) RenderOptions.SetEdgeMode(dv, EdgeMode.Aliased);
         using (var dc = dv.RenderOpen())
         {
-            if (!transparent) dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, w, h));
+            if (background is { } bg) dc.DrawRectangle(new SolidColorBrush(bg), null, new Rect(0, 0, w, h));
             dc.PushTransform(new ScaleTransform(scale, scale));
             dc.PushTransform(new TranslateTransform(-box.X, -box.Y));
+            foreach (var pic in pictures ?? Enumerable.Empty<Placed>())
+            {
+                dc.PushOpacity(Math.Clamp(pic.Opacity, 0, 1));
+                dc.DrawImage(pic.Image, pic.At);
+                dc.Pop();
+            }
             foreach (var g in shapes)
             {
                 bool faded = g.Opacity < 0.999;
@@ -275,9 +305,35 @@ public static class DocumentFiles
         }
         var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
         bmp.Render(dv);
-        var enc = new PngBitmapEncoder();
+        if (Math.Abs(ppi - 96) < 0.01) { bmp.Freeze(); return bmp; }
+        // the resolution written in the file (so it prints at its true size)
+        var stride = w * 4;
+        var px = new byte[(long)stride * h];
+        bmp.CopyPixels(px, stride, 0);
+        var withDpi = BitmapSource.Create(w, h, ppi, ppi, PixelFormats.Pbgra32, null, px, stride);
+        withDpi.Freeze();
+        return withDpi;
+    }
+
+    /// <summary>A PNG with PNG Options: the box (artboard, picked drawings or the drawings' bounds), the scale, the background, smoothing, interlacing, its ppi.</summary>
+    public static void SavePng(string path, IEnumerable<Shape> shapes, Rect box, double scale, Color? background, bool smooth, bool interlaced, double ppi, IEnumerable<Placed>? pictures = null)
+    {
+        var bmp = RenderPng(shapes, box, scale, background, smooth, ppi, pictures);
+        var enc = new PngBitmapEncoder { Interlace = interlaced ? PngInterlaceOption.On : PngInterlaceOption.Off };
         enc.Frames.Add(BitmapFrame.Create(bmp));
         using var fs = File.Create(path);
         enc.Save(fs);
+    }
+
+    /// <summary>The bounds of the drawings (their lines too).</summary>
+    public static Rect BoundsOf(IEnumerable<Shape> shapes)
+    {
+        var r = Rect.Empty;
+        foreach (var g in shapes)
+        {
+            var b = g.HasStroke ? g.Outline.GetRenderBounds(new Pen(Brushes.Black, g.StrokeWidth)) : g.Outline.Bounds;
+            if (!b.IsEmpty) r.Union(b);
+        }
+        return r;
     }
 }

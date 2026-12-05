@@ -197,9 +197,9 @@ public sealed partial class AnnotateViewModel
 
     /// <summary>The Control bar shows the Type settings (a Type tool, or a text written or picked).</summary>
     public bool ShowTextBar => IsTypeMode || EditingText != null || Selection.Any(IsText);
-    public bool ShowColorBar => !ShowTextBar;
+    public bool ShowColorBar => !ShowTextBar && !ShowFrameBar;
 
-    public void NotifyTextBar() { OnPropertyChanged(nameof(ShowTextBar)); OnPropertyChanged(nameof(ShowColorBar)); }
+    public void NotifyTextBar() { OnPropertyChanged(nameof(ShowTextBar)); OnPropertyChanged(nameof(ShowColorBar)); OnPropertyChanged(nameof(ShowFrameBar)); }
 
     /// <summary>A setting changed: the editor (if open) takes it at once.</summary>
     public event Action? TextStyleChanged;

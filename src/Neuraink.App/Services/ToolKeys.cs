@@ -20,6 +20,7 @@ public static class ToolKeys
         new("curvature", "ToolName.curvature", "Shift+Oem3"),
         new("scissors", "ToolName.scissors", "C"),
         new("knife", "ToolName.knife", "K"),
+        new("artboard", "ToolName.artboard", "Shift+O"),
         new(ShapeBuilder.Rectangle, "ToolName.rectangle", "M"),
         new(ShapeBuilder.Rounded, "ToolName.rounded", ""),
         new(ShapeBuilder.Ellipse, "ToolName.ellipse", "L"),

@@ -17,7 +17,7 @@ namespace Neuraink.App.Views;
 /// </summary>
 public sealed class NewDocumentWindow : Window
 {
-    public sealed record Result(string Name, int Width, int Height, string Background);
+    public sealed record Result(string Name, int Width, int Height, string Background, int Artboards = 1);
 
     private static readonly string[] Units = ["px", "pt", "mm", "cm", "in"];
 
@@ -41,6 +41,7 @@ public sealed class NewDocumentWindow : Window
     private readonly TextBox _h = new() { Width = 96, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight };
     private readonly ComboBox _unit = new() { Width = 72, Margin = new Thickness(8, 0, 0, 0) };
     private readonly ComboBox _bg = new();
+    private readonly TextBox _count = new() { Width = 96, Padding = new Thickness(6, 4, 6, 4), FlowDirection = FlowDirection.LeftToRight, Text = "1" };
     private readonly ToggleButton _portrait = new(), _landscape = new();
     private readonly List<RadioButton> _cats = [];
     private string _cat = "recent";
@@ -125,6 +126,15 @@ public sealed class NewDocumentWindow : Window
             _bg.Items.Add(new ComboBoxItem { Content = Loc.T(title), Tag = key });
         _bg.SelectedIndex = 0;
         details.Children.Add(_bg);
+        // how many artboards side by side (each with a layer of its own)
+        var countLabel = Label("Doc.Artboards");
+        countLabel.Margin = new Thickness(0, 12, 0, 4);
+        details.Children.Add(countLabel);
+        Services.NumberWheel.SetStep(_count, 1);
+        Services.NumberWheel.SetMin(_count, 1);
+        Services.NumberWheel.SetMax(_count, 100);
+        _count.HorizontalAlignment = HorizontalAlignment.Left;
+        details.Children.Add(_count);
         details.Children.Add(new TextBlock { Text = Loc.T("Doc.Hint"), FontSize = 11.5, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 0) });
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -284,7 +294,8 @@ public sealed class NewDocumentWindow : Window
         recent.Insert(0, new DocPreset { Name = label, Width = w, Height = h, Unit = _shownUnit });
         if (recent.Count > 8) recent.RemoveRange(8, recent.Count - 8);
         _main.SaveSettings();
-        Answer = new Result(_name.Text.Trim(), Px(_w), Px(_h), (_bg.SelectedItem as ComboBoxItem)?.Tag as string ?? "white");
+        int count = int.TryParse(_count.Text.Trim(), out var n) ? Math.Clamp(n, 1, 100) : 1;
+        Answer = new Result(_name.Text.Trim(), Px(_w), Px(_h), (_bg.SelectedItem as ComboBoxItem)?.Tag as string ?? "white", count);
         DialogResult = true;
     }
 

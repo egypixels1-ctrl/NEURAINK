@@ -68,6 +68,7 @@ public sealed partial class AnnotateViewModel
             Text = Ann.Text, Width = Image?.PixelWidth ?? 2000, Height = Image?.PixelHeight ?? 2000,
             RefOpacity = _board?.RefOpacity ?? 0.35, Annotation = copy,
             Design = IsDesign, Background = IsDesign ? _board?.Background : null,
+            Frames = IsDesign ? _board?.Frames?.Select(f => f.Copy()).ToList() : null,
         };
         foreach (var p in Pictures)
         {
@@ -87,14 +88,47 @@ public sealed partial class AnnotateViewModel
         if (Item == null || Image == null) return false;
         try
         {
-            DocumentFiles.SaveAi(path, ShownShapes(), ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor());
+            DocumentFiles.SaveAi(path, ShownShapes(), ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor(), IsDesign ? FrameRects() : null);
             if (CurrentTab != null) CurrentTab.DocumentPath = path;
             if (IsDesign && _board != null && _board.DocumentPath != path) { _board.DocumentPath = path; SaveBoard(now: true); }
-            _main.RememberFile(path);
+            WriteThumb(path);
+            _main.RememberFile(path, IsDesign ? "design" : "knowledge");
             ShowToast(Loc.F("File.Saved", Path.GetFileName(path)));
             return true;
         }
         catch (Exception ex) { Dialogs.Error(ex.Message); return false; }
+    }
+
+    /// <summary>Design Mode: the pictures placed on the artboard are part of the work (under the drawings, in a PNG).</summary>
+    private List<DocumentFiles.Placed> PlacedPictures() => IsDesign
+        ? Pictures.Where(p => p.Image != null && !p.Data.Hidden && !IsLayerHidden(p.Data.Layer)).Select(p => new DocumentFiles.Placed(p.Image!, p.Rect, PictureOpacityOf(p))).ToList()
+        : new List<DocumentFiles.Placed>();
+
+    /// <summary>PNG Options (like Illustrator's): resolution, smoothing, what is written (an artboard, all of them …), the background.</summary>
+    public Views.PngOptionsWindow.Result? AskPngOptions(List<DocumentFiles.Shape>? all = null, List<DocumentFiles.Shape>? picked = null)
+    {
+        if (Image == null) return null;
+        all ??= ShownShapes();
+        picked ??= PickedShapes();
+        var frames = HasFrames ? Frames.Select(f => (f.Name, new Rect(f.X, f.Y, Math.Max(1, f.W), Math.Max(1, f.H)))).ToList() : new List<(string, Rect)>();
+        return Views.PngOptionsWindow.Ask(_main.Settings, all, picked, new Rect(0, 0, Image.PixelWidth, Image.PixelHeight), PlacedPictures(), frames,
+            Math.Clamp(CurrentFrame, 0, Math.Max(0, frames.Count - 1)));
+    }
+
+    /// <summary>The picture of a document on the Home screen (its page and drawings, small), kept with the settings.</summary>
+    private void WriteThumb(string path)
+    {
+        try
+        {
+            if (Image == null) return;
+            var file = HomeViewModel.ThumbPath(path);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            double w = Image.PixelWidth, h = Image.PixelHeight, scale = Math.Min(1, 420 / Math.Max(w, h));
+            var crop = HasFrames ? FramesBounds() : new Rect(0, 0, w, h);
+            scale = Math.Min(1, 420 / Math.Max(crop.Width, crop.Height));
+            DocumentFiles.SavePng(file, ShownShapes(), w, h, scale, transparent: false, crop: crop);
+        }
+        catch { }
     }
 
     /// <summary>File ▸ Save As: the piece as a .ai document (Illustrator opens it; NEURAINK opens it live).</summary>
@@ -136,13 +170,13 @@ public sealed partial class AnnotateViewModel
         if (Item == null || Image == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
         var picked = PickedShapes();
         var shapes = picked.Count > 0 ? picked : ShownShapes();
-        if (shapes.Count == 0) { ShowToast(Loc.T("Pdf.Nothing")); return; }
+        if (shapes.Count == 0 && !(IsDesign && Pictures.Count > 0)) { ShowToast(Loc.T("Pdf.Nothing")); return; }
         var formats = new[] { "png", "svg", "pdf" };
         var last = format ?? _main.Settings.ExportFormat;
         int index = Math.Max(0, Array.IndexOf(formats, last));
         var d = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = $"PNG (×{ExportPngScale:0})|*.png|SVG|*.svg|PDF|*.pdf", FilterIndex = index + 1,
+            Filter = "PNG|*.png|SVG|*.svg|PDF|*.pdf", FilterIndex = index + 1,
             FileName = DocumentName(), DefaultExt = "." + formats[index], AddExtension = true,
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
         };
@@ -156,9 +190,22 @@ public sealed partial class AnnotateViewModel
         {
             switch (fmt)
             {
-                case "png": DocumentFiles.SavePng(file, shapes, Image.PixelWidth, Image.PixelHeight, ExportPngScale); break;
-                case "svg": DocumentFiles.SaveSvg(file, shapes, Image.PixelWidth, Image.PixelHeight); break;
-                default: DocumentFiles.SaveAi(file, shapes, [], Image.PixelWidth, Image.PixelHeight, null); break;
+                case "png":
+                    // PNG Options (like Illustrator's): resolution, smoothing, what is written, the background (white unless chosen)
+                    var all = ShownShapes();
+                    var placed = PlacedPictures();
+                    if (AskPngOptions(all, picked) is not { } o) return;
+                    _main.SaveSettings();
+                    foreach (var (box, suffix) in o.Boxes)
+                    {
+                        // several artboards: a file each, named after its artboard
+                        var one = suffix == null ? file : Path.Combine(Path.GetDirectoryName(file) ?? "", $"{Path.GetFileNameWithoutExtension(file)} - {string.Join("_", suffix.Split(Path.GetInvalidFileNameChars()))}.png");
+                        DocumentFiles.SavePng(one, o.PickedOnly ? picked : all, box, o.Scale, o.Background, o.Smooth, o.Interlaced, o.Ppi, o.PickedOnly ? null : placed);
+                    }
+                    break;
+                case "svg": DocumentFiles.SaveSvg(file, shapes, Image.PixelWidth, Image.PixelHeight, HasFrames ? CurrentFrameRect : null); break;
+                // a PDF: a page for each artboard
+                default: DocumentFiles.SaveAi(file, shapes, IsDesign && picked.Count == 0 ? ShownPictures() : [], Image.PixelWidth, Image.PixelHeight, null, IsDesign ? PageColor() : null, HasFrames ? FrameRects() : null); break;
             }
             ShowToast(Loc.F("File.Saved", Path.GetFileName(file)));
         }
@@ -184,6 +231,7 @@ public sealed partial class AnnotateViewModel
             catch { }
         }
         board.RefOpacity = pkg.RefOpacity;
+        board.Frames = pkg.Frames?.Select(f => f.Copy()).ToList();
         if (IsDesign) board.DocumentPath = path;
         _main.Artboards.Save(board);
         if (pkg.Annotation is { } ann)
@@ -196,7 +244,8 @@ public sealed partial class AnnotateViewModel
         if (IsDesign) { _main.Go(this); if (Tabs.Count == 0 && !NoTabs) RestoreTabs(); OpenInNewTab(item.Id); }
         else _main.OpenAnnotate(item.Id, newTab: true);
         if (CurrentTab != null) CurrentTab.DocumentPath = path;
-        _main.RememberFile(path);
+        WriteThumb(path);
+        _main.RememberFile(path, IsDesign ? "design" : "knowledge");
         return true;
     }
 
@@ -229,12 +278,19 @@ public sealed partial class AnnotateViewModel
     [CommunityToolkit.Mvvm.Input.RelayCommand] private void AskNewDocument() => _main.FileNewCommand.Execute(null);
 
     /// <summary>File ▸ New Document (Ctrl+N): a document of its own, opened in a new tab of Design Mode.</summary>
-    public void NewDocument(string name, int width, int height, string background)
+    public void NewDocument(string name, int width, int height, string background, int artboards = 1)
     {
-        if (!IsDesign) { _main.Design.NewDocument(name, width, height, background); return; }
+        if (!IsDesign) { _main.Design.NewDocument(name, width, height, background, artboards); return; }
         if (Tabs.Count == 0 && !NoTabs) RestoreTabs();
         if (_main.NewArtboard(name.Trim().Length > 0 ? name.Trim() : Loc.T("Doc.Untitled"), width, height, design: true, background) is { } item)
+        {
             OpenInNewTab(item.Id);
+            // several artboards: side by side, each with its layer; the first stays in front
+            for (int i = 1; i < artboards && Item?.Id == item.Id; i++) { CurrentFrame = i - 1; AddFrame("right"); }
+            CurrentFrame = 0;
+            if (CurrentTab != null) { CurrentTab.Undo.Clear(); CurrentTab.Redo.Clear(); }
+            if (artboards > 1) { _currentLayer = Ann.Layers.LastOrDefault()?.Id ?? 1; FrameAdded?.Invoke(0); }
+        }
     }
 
     /// <summary>The page's colour in a saved document (null: transparent — no page drawn).</summary>

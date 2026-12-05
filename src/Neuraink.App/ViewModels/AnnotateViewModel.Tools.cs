@@ -34,6 +34,8 @@ public sealed partial class AnnotateViewModel
         OnPropertyChanged(nameof(IsDrawPen)); OnPropertyChanged(nameof(IsDrawBrush));
         OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode));
         OnPropertyChanged(nameof(IsShapeMode));
+        OnPropertyChanged(nameof(IsArtboardMode)); OnPropertyChanged(nameof(ShowFrameBar)); OnPropertyChanged(nameof(ShowColorBar));
+        FramesRedraw?.Invoke();
         LastCut = null;
         // Scissors / Knife: the picked strokes show their anchors (to see where to cut); they stay shown after a cut
         if (value is "scissors" or "knife")

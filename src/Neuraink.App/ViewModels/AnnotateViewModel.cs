@@ -494,6 +494,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         _undo = tab.Undo;
         _redo = tab.Redo;
         Item = item;
+        if (!IsDesign && !keep) _main.RememberPiece(id);
+        if (!keep) LastStrokeEnd = null;
         HasItem = true;
         NothingLeft = false;
         SelectedOrder = 0;
@@ -518,6 +520,8 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (!fresh) Drawing.AddRange(tab.Drawing.Select(d => new PenNode { A = d.A, In = d.In, Out = d.Out }));
         Image = Images.Load(item.PathOf(item.Png));
         _board = item.IsArtboard ? _main.Artboards.Get(item.Id) : null;
+        if (!keep) CurrentFrame = 0;
+        RefreshFrames();
         LoadPictures();
         AdjustReference = false;
         NotifyReference();
@@ -990,6 +994,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         _main.Settings.BrushIndex = b.Index;
         foreach (var x in BrushList) x.IsSelected = x == b;
         OnPropertyChanged(nameof(BrushSize));
+        OnPropertyChanged(nameof(BrushInUse));
         _main.SaveSettings();
         if (!IsBrushTool) Tool = "brush";
         Redraw?.Invoke();
@@ -1098,6 +1103,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (a < 0) a += 180;
         Tip.Angle = Math.Round(a);
         foreach (var b in BrushList) if (b.IsSelected) b.Refresh();
+        OnPropertyChanged(nameof(BrushInUse));
         SaveBrush();
         return Tip.Angle;
     }
@@ -1291,10 +1297,93 @@ public sealed partial class AnnotateViewModel : ObservableObject
         Redraw?.Invoke();
     }
 
-    /// <summary>The stroke follows the hand exactly while drawing (no lag); it is smoothed when the hand leaves the paper.</summary>
-    public void ExtendStroke(Point p, double pressure, double minStep)
+    // ---- a straight stroke (Shift while drawing): from where it began to the mouse; Shift+Alt: at steps of 15°
+    /// <summary>The hand's own points while Shift straightens the stroke (Shift let go: the stroke is the hand's again).</summary>
+    private List<double[]>? _hand;
+    /// <summary>Where the last stroke ended (Shift + click: a straight stroke from there to the click).</summary>
+    public Point? LastStrokeEnd { get; private set; }
+    /// <summary>The stroke being drawn was made again (straight, or the hand's again): drawn whole.</summary>
+    public bool LiveRebuilt { get; set; }
+    public bool IsStraightStroke => _hand != null;
+
+    /// <summary>The end of a straight line from <paramref name="a"/> towards <paramref name="p"/> (snap: the angle at steps of 15°).</summary>
+    public static Point StraightEnd(Point a, Point p, bool snap)
+    {
+        if (!snap) return p;
+        var v = p - a;
+        double len = v.Length;
+        if (len < 1e-6) return p;
+        double ang = Math.Round(Math.Atan2(v.Y, v.X) / (Math.PI / 12)) * (Math.PI / 12);
+        // the length along the snapped direction (where the mouse falls on it)
+        double along = v.X * Math.Cos(ang) + v.Y * Math.Sin(ang);
+        return new Point(a.X + Math.Cos(ang) * along, a.Y + Math.Sin(ang) * along);
+    }
+
+    /// <summary>The stroke drawn as a straight line from <paramref name="a"/> to <paramref name="b"/> (points along it, the pressure of its start).</summary>
+    private void LineStroke(double[] a, Point b)
+    {
+        var from = new Point(a[0], a[1]);
+        double len = (b - from).Length, pr = a.Length > 2 ? a[2] : 1;
+        int n = Math.Clamp((int)(len / 3), 1, 400);
+        long t = _strokeClock.ElapsedMilliseconds;
+        CurrentStroke.Clear();
+        for (int i = 0; i <= n; i++)
+        {
+            double k = (double)i / n;
+            CurrentStroke.Add([Math.Round(from.X + (b.X - from.X) * k, 2), Math.Round(from.Y + (b.Y - from.Y) * k, 2), pr, Math.Round(t * k)]);
+        }
+        LiveRebuilt = true;
+    }
+
+    /// <summary>Shift held (or let go) while drawing: the stroke becomes the straight line to <paramref name="p"/> (or the hand's again).</summary>
+    public void StraightenStroke(Point p, bool straight, bool snap)
     {
         if (CurrentStroke.Count == 0 || IsGrabbingTip) return;
+        if (straight)
+        {
+            _hand ??= CurrentStroke.Select(q => (double[])q.Clone()).ToList();
+            LineStroke(_hand[0], StraightEnd(new Point(_hand[0][0], _hand[0][1]), p, snap));
+        }
+        else if (_hand != null)
+        {
+            CurrentStroke.Clear();
+            CurrentStroke.AddRange(_hand);
+            _hand = null;
+            LiveRebuilt = true;
+        }
+        else return;
+        LiveStroke?.Invoke();
+    }
+
+    /// <summary>Shift + click (no drag): a straight stroke from where the last one ended to the click.</summary>
+    public bool ConnectFromLast(Point p, bool snap)
+    {
+        if (LastStrokeEnd is not { } a || CurrentStroke.Count == 0) return false;
+        var pr = CurrentStroke[0].Length > 2 ? CurrentStroke[0][2] : 1;
+        _hand = [[a.X, a.Y, pr, 0]];
+        LineStroke(_hand[0], StraightEnd(a, p, snap));
+        return true;
+    }
+
+    /// <summary>The stroke follows the hand exactly while drawing (no lag); it is smoothed when the hand leaves the paper.</summary>
+    public void ExtendStroke(Point p, double pressure, double minStep, bool straight = false, bool snap = false)
+    {
+        if (CurrentStroke.Count == 0 || IsGrabbingTip) return;
+        if (straight || _hand != null)
+        {
+            if (straight)
+            {
+                // the hand's points are kept (Shift let go: they come back)
+                _hand ??= CurrentStroke.Select(q => (double[])q.Clone()).ToList();
+                var lh = _hand[^1];
+                if (Math.Abs(p.X - lh[0]) + Math.Abs(p.Y - lh[1]) >= minStep)
+                    _hand.Add([Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(pressure, 3), _strokeClock.ElapsedMilliseconds]);
+                LineStroke(_hand[0], StraightEnd(new Point(_hand[0][0], _hand[0][1]), p, snap));
+                LiveStroke?.Invoke();
+                return;
+            }
+            StraightenStroke(p, false, false);
+        }
         var last = CurrentStroke[^1];
         if (Math.Abs(p.X - last[0]) + Math.Abs(p.Y - last[1]) < minStep) return;
         CurrentStroke.Add([Math.Round(p.X, 2), Math.Round(p.Y, 2), Math.Round(pressure, 3), _strokeClock.ElapsedMilliseconds]);
@@ -1310,11 +1399,22 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (CurrentStroke.Count == 0) return;
         var pts = CurrentStroke.ToList();
         CurrentStroke.Clear();
+        bool straight = _hand != null;
+        _hand = null;
+        if (pts.Count > 0) LastStrokeEnd = new Point(pts[^1][0], pts[^1][1]);
         double smoothing = Math.Clamp(StreamLine / 100.0, 0, 1);
-        // a part of the selected stroke drawn again (like Illustrator "Edit Selected Paths")
-        if (SelectedStroke is { Filled: false } sel && _grabFrom == null && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { ResetLiveTaper(); Refresh(); return; }
+        // a part of the selected stroke drawn again (like Illustrator "Edit Selected Paths") — not a straight line
+        if (!straight && SelectedStroke is { Filled: false } sel && _grabFrom == null && RedrawPart(sel, pts, 12 / Math.Max(0.05, zoom), zoom)) { ResetLiveTaper(); Refresh(); return; }
+        // a straight line: its two ends (a path of two points, like Illustrator's)
+        if (straight && pts.Count >= 2) pts = [pts[0], pts[^1]];
         List<double[]>? fit = null;
-        try { fit = pts.Count >= 2 ? StrokeGeometry.Fit(pts, zoom, Fidelity, smoothing) : null; } catch { fit = null; }
+        if (straight && pts.Count == 2)
+        {
+            // one straight curve: its handles a third of the way along it
+            double ax = pts[0][0], ay = pts[0][1], bx = pts[1][0], by = pts[1][1], pa = pts[0].Length > 2 ? pts[0][2] : 1;
+            fit = [[ax, ay, ax + (bx - ax) / 3, ay + (by - ay) / 3, ax + 2 * (bx - ax) / 3, ay + 2 * (by - ay) / 3, bx, by, pa, pa]];
+        }
+        else try { fit = pts.Count >= 2 ? StrokeGeometry.Fit(pts, zoom, Fidelity, smoothing) : null; } catch { fit = null; }
         var made = NewStroke();
         if (made != null)
         {

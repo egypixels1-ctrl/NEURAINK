@@ -258,6 +258,21 @@
                     </Popup>
                 </StackPanel>
             </Border>
+            <!-- the Artboard tool (Shift+O): the artboard in front — its name, X, Y, W, H (typed: Enter / Tab) -->
+            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" FlowDirection="LeftToRight"
+                        Visibility="{Binding ShowFrameBar, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="{DynamicResource ToolName.artboard}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0" FontWeight="SemiBold" />
+                <TextBox Text="{Binding FrameName, UpdateSourceTrigger=LostFocus}" Width="130" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" VerticalContentAlignment="Center" />
+                <TextBlock Text="X:" FontSize="12" VerticalAlignment="Center" Margin="12,0,4,0" />
+                <TextBox Text="{Binding FrameX, UpdateSourceTrigger=LostFocus}" Width="66" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="1" VerticalContentAlignment="Center" />
+                <TextBlock Text="Y:" FontSize="12" VerticalAlignment="Center" Margin="8,0,4,0" />
+                <TextBox Text="{Binding FrameY, UpdateSourceTrigger=LostFocus}" Width="66" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="1" VerticalContentAlignment="Center" />
+                <TextBlock Text="W:" FontSize="12" VerticalAlignment="Center" Margin="12,0,4,0" />
+                <TextBox Text="{Binding FrameW, UpdateSourceTrigger=LostFocus}" Width="66" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="1" VerticalContentAlignment="Center" />
+                <TextBlock Text="H:" FontSize="12" VerticalAlignment="Center" Margin="8,0,4,0" />
+                <TextBox Text="{Binding FrameH, UpdateSourceTrigger=LostFocus}" Width="66" Height="24" FontSize="12" Padding="4,1" KeyDown="OnTextFieldKey" svc:NumberWheel.Step="1" VerticalContentAlignment="Center" />
+                <TextBlock Text="px" FontSize="11" Opacity="0.6" VerticalAlignment="Center" Margin="4,0,0,0" />
+            </StackPanel>
             <!-- Type (a Type tool, or a text written or picked): Character: font · style · size — Paragraph: alignment -->
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0" FlowDirection="LeftToRight"
                         Visibility="{Binding ShowTextBar, Converter={StaticResource BoolToVis}}">
@@ -434,6 +449,21 @@
                         <!-- a blade -->
                         <Path Data="M2,17 L13,3 C15,1 18,2 17,5 L6,18 Z M13,3 L16,6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="17" Stretch="Uniform" />
                     </Button>
+                    <!-- Design Mode: the Artboard tool (Shift+O) -->
+                    <Button Command="{Binding UseArtboardCommand}" ToolTip="{DynamicResource Tool.Artboard}" Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsArtboardMode}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <!-- a page with its corner marks -->
+                        <Path Data="M5,1 V5 H1 M5,5 H15 V15 H5 Z M15,19 V15 H19" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5" Width="18" Height="18" Stretch="Uniform" />
+                    </Button>
                     <!-- Design Mode: Fill and Stroke at the foot of the bar (like Illustrator) — click: in front · double click: a colour ·
                          ↻ swaps them (Shift+X) · the small squares: black fill, no stroke (D) -->
                     <Grid Width="36" Height="44" Margin="0,8,0,0">
@@ -530,25 +560,32 @@
                     <Grid>
                             <ScrollViewer x:Name="Scroller" ScrollChanged="OnScrolled" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                                           PreviewMouseWheel="OnWheel" PreviewMouseDown="OnPanDown" PreviewMouseMove="OnPanMove" PreviewMouseUp="OnPanUp">
-                                <Grid x:Name="Paper" Margin="30" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- the pasteboard (about 11.5 m each side): the page and the artboards in its middle -->
+                                <Grid x:Name="Paper" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <Grid.LayoutTransform>
                                         <ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1" />
                                     </Grid.LayoutTransform>
-                                    <Border Background="{StaticResource PaperBrush}">
-                                        <Border.Effect>
-                                            <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.25" />
-                                        </Border.Effect>
-                                    </Border>
-                                    <Image x:Name="Pic" Source="{Binding Image}" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" Opacity="{Binding PictureOpacityValue}" />
-                                    <!-- artboard: the reference picture (moved / scaled / faded; never part of the data) -->
-                                    <Canvas x:Name="RefLayer" IsHitTestVisible="False" ClipToBounds="True">
-                                    </Canvas>
-                                    <Canvas x:Name="Overlay" Background="Transparent" Cursor="Pen" MouseLeftButtonDown="OnOverlayDown" MouseMove="OnOverlayMove" MouseLeftButtonUp="OnOverlayUp" MouseLeave="OnOverlayLeave"
-                                            MouseRightButtonDown="OnOverlayRight" MouseRightButtonUp="OnOverlayRightUp" />
-                                    <!-- what follows the mouse (the stroke being drawn, the nib, the rubber band): drawn alone, so nothing lags -->
-                                    <Canvas x:Name="Live" IsHitTestVisible="False" />
-                                    <!-- the editor of the text being written (over the artboard, in its units) -->
-                                    <Canvas x:Name="TextLayer" />
+                                    <Grid x:Name="Page" HorizontalAlignment="Left" VerticalAlignment="Top">
+                                        <!-- Design Mode: the artboards (the page colour), under everything -->
+                                        <Canvas x:Name="Boards" IsHitTestVisible="False" />
+                                        <Border x:Name="PaperSheet" Background="{StaticResource PaperBrush}">
+                                            <Border.Effect>
+                                                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Opacity="0.25" />
+                                            </Border.Effect>
+                                        </Border>
+                                        <Image x:Name="Pic" Source="{Binding Image}" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality" Opacity="{Binding PictureOpacityValue}" />
+                                        <!-- artboard: the reference picture (moved / scaled / faded; never part of the data) -->
+                                        <Canvas x:Name="RefLayer" IsHitTestVisible="False">
+                                        </Canvas>
+                                        <Canvas x:Name="Overlay" Background="Transparent" Cursor="Pen" MouseLeftButtonDown="OnOverlayDown" MouseMove="OnOverlayMove" MouseLeftButtonUp="OnOverlayUp" MouseLeave="OnOverlayLeave"
+                                                MouseRightButtonDown="OnOverlayRight" MouseRightButtonUp="OnOverlayRightUp" />
+                                        <!-- what follows the mouse (the stroke being drawn, the nib, the rubber band): drawn alone, so nothing lags -->
+                                        <Canvas x:Name="Live" IsHitTestVisible="False" />
+                                        <!-- the editor of the text being written (over the artboard, in its units) -->
+                                        <Canvas x:Name="TextLayer" />
+                                        <!-- Design Mode: the artboards' names (click: in front · drag: moved with what is on them · double click: renamed) and the + beside one -->
+                                        <Canvas x:Name="FrameLabels" />
+                                    </Grid>
                                 </Grid>
                             </ScrollViewer>
                         <!-- rulers (Ctrl+R): drag a guide out of them -->
@@ -1369,9 +1406,9 @@
                             <!-- Artboards: bottom bar (new, delete) -->
                             <DockPanel x:Name="ArtboardsBar" DockPanel.Dock="Bottom" Margin="10,4,8,8" Visibility="Collapsed">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <Button Style="{StaticResource PanelIconButton}" Command="{Binding NewArtboardCommand}" ToolTip="{DynamicResource Board.New}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
+                                    <Button x:Name="ArtboardsPlus" Style="{StaticResource PanelIconButton}" Click="OnArtboardsPlus" ToolTip="{DynamicResource Board.New}"><TextBlock Style="{StaticResource Icon}" Text="&#xE710;" FontSize="13" /></Button>
                                 </StackPanel>
-                                <TextBlock Text="{Binding ArtboardRows.Count, StringFormat='{}{0}'}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding ArtboardsCount}" Style="{StaticResource Muted}" FontSize="11.5" VerticalAlignment="Center" />
                             </DockPanel>
                             <Grid>
                                 <ListBox x:Name="LayersList" ItemsSource="{Binding LayerRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent" PreviewMouseWheel="OnListWheel"
@@ -1467,6 +1504,43 @@
                                                     <Setter TargetName="Row" Property="Background" Value="{DynamicResource BrandSoftBrush}" />
                                                     <Setter TargetName="Target" Property="Fill" Value="{Binding LayerBrush}" />
                                                     <Setter TargetName="Target" Property="Stroke" Value="{Binding LayerBrush}" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <!-- Design Mode: the artboards of the document (click: in front and in sight · double click: renamed · drag: their order) -->
+                                <ListBox x:Name="FramesList" ItemsSource="{Binding FrameRows}" MaxHeight="440" MinHeight="120" BorderThickness="0" Background="Transparent" PreviewMouseWheel="OnListWheel"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Visibility="Collapsed" AllowDrop="True">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Height="36" Background="Transparent" MouseLeftButtonDown="OnFrameRowDown" MouseMove="OnFrameRowMove" Drop="OnFrameRowDrop" AllowDrop="True" Margin="0,0,10,0">
+                                                <DockPanel.ContextMenu>
+                                                    <ContextMenu>
+                                                        <MenuItem Header="{DynamicResource Layers.Rename}" Command="{Binding PlacementTarget.Tag.RenameFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                                        <MenuItem Header="{DynamicResource Artboards.Duplicate}" Command="{Binding PlacementTarget.Tag.DuplicateFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                                        <Separator />
+                                                        <MenuItem Header="{DynamicResource Common.Delete}" Command="{Binding PlacementTarget.Tag.DeleteFrameRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                                        <MenuItem Header="{DynamicResource Artboards.DeleteWith}" Command="{Binding PlacementTarget.Tag.DeleteFrameRowWithContentCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                                                    </ContextMenu>
+                                                </DockPanel.ContextMenu>
+                                                <DockPanel.Tag><Binding Path="DataContext" RelativeSource="{RelativeSource AncestorType=ListBox}" /></DockPanel.Tag>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DeleteFrameRowCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Common.Delete}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE74D;" FontSize="11" />
+                                                </Button>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource RowIconButton}" Width="26" Command="{Binding DataContext.DuplicateFrameRowCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}" ToolTip="{DynamicResource Artboards.Duplicate}">
+                                                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;" FontSize="11" />
+                                                </Button>
+                                                <TextBlock Text="{Binding Number}" FontSize="11" Opacity="0.55" Width="22" VerticalAlignment="Center" Margin="4,0,4,0" FlowDirection="LeftToRight" />
+                                                <Border Width="26" Height="26" Background="White" BorderBrush="#40808080" BorderThickness="1" Margin="0,0,8,0" />
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock x:Name="FrName" Text="{Binding Name}" FontSize="12.5" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Info}" FontSize="10.5" Opacity="0.6" FlowDirection="LeftToRight" HorizontalAlignment="Left" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                    <Setter TargetName="FrName" Property="FontWeight" Value="SemiBold" />
                                                 </DataTrigger>
                                             </DataTemplate.Triggers>
                                         </DataTemplate>
