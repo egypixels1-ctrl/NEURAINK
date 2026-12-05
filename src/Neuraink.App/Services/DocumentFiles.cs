@@ -21,25 +21,26 @@ public static class DocumentFiles
     private static string F(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
 
     /// <summary>A shape as PDF path operators (y up), Bézier curves kept.</summary>
-    private static void AppendPdfPath(StringBuilder c, Geometry shape, double H)
+    private static void AppendPdfPath(StringBuilder c, PathGeometry shape, double H)
     {
-        string P(Point p) => $"{F(p.X * K)} {F((H - p.Y) * K)}";
+        StringBuilder P(Point p) => c.Append(F(p.X * K)).Append(' ').Append(F((H - p.Y) * K));
         foreach (var (op, pts) in Commands(shape))
         {
             switch (op)
             {
-                case 'M': c.Append(P(pts[0])).Append(" m\n"); break;
-                case 'L': c.Append(P(pts[0])).Append(" l\n"); break;
-                case 'C': c.Append(P(pts[0])).Append(' ').Append(P(pts[1])).Append(' ').Append(P(pts[2])).Append(" c\n"); break;
+                case 'M': P(pts[0]).Append(" m\n"); break;
+                case 'L': P(pts[0]).Append(" l\n"); break;
+                case 'C': P(pts[0]).Append(' '); P(pts[1]).Append(' '); P(pts[2]).Append(" c\n"); break;
                 case 'Z': c.Append("h\n"); break;
             }
         }
     }
 
     /// <summary>The figures of a shape as M / L / C / Z commands (arcs and quadratic curves made cubic).</summary>
-    public static IEnumerable<(char Op, Point[] Pts)> Commands(Geometry shape)
+    public static IEnumerable<(char Op, Point[] Pts)> Commands(Geometry shape) => Commands(shape as PathGeometry ?? PathGeometry.CreateFromGeometry(shape));
+
+    private static IEnumerable<(char Op, Point[] Pts)> Commands(PathGeometry pg)
     {
-        var pg = PathGeometry.CreateFromGeometry(shape);
         if (pg.Figures.SelectMany(f => f.Segments).Any(s => s is ArcSegment))
             pg = pg.GetFlattenedPathGeometry(0.02, ToleranceType.Absolute);
         foreach (var fig in pg.Figures)
@@ -110,10 +111,14 @@ public static class DocumentFiles
             c.Append("q /").Append(gs).Append(" gs ").Append(F(r.Width * K)).Append(" 0 0 ").Append(F(r.Height * K)).Append(' ')
              .Append(F(r.X * K)).Append(' ').Append(F((height - r.Y - r.Height) * K)).Append(" cm /Im").Append(i + 1).Append(" Do Q\n");
         }
+        var head = c.ToString();
+        // each drawing written once, with where it is: a page takes only what reaches it (six artboards are not six times the file)
+        var pieces = new List<(string Text, Rect At)>(shapes.Count);
         int done = 0, total = Math.Max(1, shapes.Count);
         foreach (var shape in shapes)
         {
-            if (++done % 64 == 0) progress?.Report(0.85 * done / total);
+            if (++done % 64 == 0) progress?.Report(0.8 * done / total);
+            c.Clear();
             var pg = PathGeometry.CreateFromGeometry(shape.Outline);
             bool faded = shape.Opacity < 0.999;
             if (faded) { var gs = Gs(shape.Opacity); states.Add(gs); c.Append("q /").Append(gs).Append(" gs\n"); }
@@ -125,12 +130,14 @@ public static class DocumentFiles
                 c.Append(F(sc.R / 255.0)).Append(' ').Append(F(sc.G / 255.0)).Append(' ').Append(F(sc.B / 255.0)).Append(" RG ")
                  .Append(F(shape.StrokeWidth * K)).Append(" w 1 j\n");
             }
-            AppendPdfPath(c, shape.Outline, height);
+            AppendPdfPath(c, pg, height);
             bool odd = pg.FillRule == FillRule.EvenOdd;
             c.Append(shape.NoFill ? (shape.HasStroke ? "S\n" : "n\n") : shape.HasStroke ? (odd ? "B*\n" : "B\n") : odd ? "f*\n" : "f\n");
             if (faded) c.Append("Q\n");
+            var at = shape.Outline.Bounds;
+            if (!at.IsEmpty && shape.HasStroke) at.Inflate(shape.StrokeWidth, shape.StrokeWidth);
+            pieces.Add((c.ToString(), at));
         }
-        var drawing = c.ToString();
         // the page (white; a Design Mode document its own colour, or none when transparent), then the drawing moved onto it
         var pc = data?.Design == true ? page : page ?? Colors.White;
         var contents = new List<byte[]>();
@@ -138,8 +145,18 @@ public static class DocumentFiles
         {
             var pc0 = new StringBuilder();
             if (pc is { } pg0) pc0.Append(F(pg0.R / 255.0)).Append(' ').Append(F(pg0.G / 255.0)).Append(' ').Append(F(pg0.B / 255.0)).Append(" rg 0 0 ").Append(F(f.Width * K)).Append(' ').Append(F(f.Height * K)).Append(" re f\n");
-            pc0.Append("q 1 0 0 1 ").Append(F(-f.X * K)).Append(' ').Append(F((f.Height + f.Y - height) * K)).Append(" cm\n").Append(drawing).Append("Q\n");
-            contents.Add(Encoding.ASCII.GetBytes(pc0.ToString()));
+            pc0.Append("q 1 0 0 1 ").Append(F(-f.X * K)).Append(' ').Append(F((f.Height + f.Y - height) * K)).Append(" cm\n").Append(head);
+            var reach = f;
+            reach.Inflate(2, 2);
+            foreach (var (text, at) in pieces)
+                if (pages.Count == 1 || at.IsEmpty || at.IntersectsWith(reach)) pc0.Append(text);
+            pc0.Append("Q\n");
+            // packed (as Illustrator does): many times smaller, written and read faster
+            var raw = Encoding.ASCII.GetBytes(pc0.ToString());
+            using var zs = new MemoryStream();
+            using (var z = new ZLibStream(zs, CompressionLevel.Fastest, leaveOpen: true)) z.Write(raw, 0, raw.Length);
+            contents.Add(zs.ToArray());
+            progress?.Report(0.8 + 0.1 * contents.Count / pages.Count);
         }
 
         byte[]? packed = null;
@@ -147,7 +164,7 @@ public static class DocumentFiles
         {
             var json = JsonSerializer.SerializeToUtf8Bytes(data, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
             using var ms = new MemoryStream();
-            using (var z = new ZLibStream(ms, CompressionLevel.Optimal, leaveOpen: true)) z.Write(json, 0, json.Length);
+            using (var z = new ZLibStream(ms, CompressionLevel.Fastest, leaveOpen: true)) z.Write(json, 0, json.Length);
             packed = ms.ToArray();
         }
 
@@ -165,7 +182,7 @@ public static class DocumentFiles
         {
             objs.Add(($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {F(pages[i].Width * K)} {F(pages[i].Height * K)}] /Contents {4 + 2 * i} 0 R " +
                       $"/Resources << /ExtGState << {gstates} >> /XObject << {xobjects} >> >> >>", null));
-            objs.Add(($"<< /Length {contents[i].Length} >>", contents[i]));
+            objs.Add(($"<< /Filter /FlateDecode /Length {contents[i].Length} >>", contents[i]));
         }
         if (packed != null)
         {

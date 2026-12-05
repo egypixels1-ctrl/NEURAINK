@@ -836,9 +836,11 @@ public partial class App : Application
                         d.PickAllFrames();
                         t.Restart();
                         d.BeginFrameMove(0, withContent: true);
+                        long fb = t.ElapsedMilliseconds; t.Restart();
                         for (int i = 1; i <= 10; i++) d.FrameMoveTo(new Vector(i * 3, 0));
+                        double fm = t.Elapsed.TotalMilliseconds / 10; t.Restart();
                         d.EndFrameMove();
-                        Perf($"perf: 6 artboards moved by 10 mouse moves in {t.ElapsedMilliseconds} ms");
+                        Perf($"perf: 6 artboards moved — taking them {fb} ms, each mouse move {fm:0.0} ms, letting go {t.ElapsedMilliseconds} ms");
                         d.CurrentFrame = 0;
                         d.PickOnlyCurrentFrame();
                         d.PickFrame(1, true, false);

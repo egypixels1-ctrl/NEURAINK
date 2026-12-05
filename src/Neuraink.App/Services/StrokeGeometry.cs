@@ -536,7 +536,19 @@ public static class StrokeGeometry
         return sweep.Group;
     }
 
-    private sealed record Cached(string Key, Geometry Geometry);
+    private sealed record Cached(string Key, Geometry Geometry)
+    {
+        /// <summary>Where it is: worked out once (a brush stroke's box is slow to find again and again).</summary>
+        public Rect? Box;
+    }
+
+    /// <summary>The box of a stroke (kept with its shape until the stroke changes).</summary>
+    public static Rect BoundsOf(Segment s)
+    {
+        var g = ForSegment(s);
+        if (Cache.TryGetValue(s, out var hit) && ReferenceEquals(hit.Geometry, g)) return hit.Box ??= g.Bounds;
+        return g.Bounds;
+    }
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Segment, Cached> Cache = new();
 
     private static string KeyOf(Segment s)

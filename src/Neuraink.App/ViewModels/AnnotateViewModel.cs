@@ -1201,6 +1201,14 @@ public sealed partial class AnnotateViewModel : ObservableObject
         if (dirty && CurrentTab != null) CurrentTab.IsDirty = true;
         _undo.Push(Take());
         if (_undo.Count > 300) { var keep = _undo.Take(200).Reverse().ToList(); _undo.Clear(); foreach (var k in keep) _undo.Push(k); }
+        else if (_undo.Count > 20)
+        {
+            // a big document: the oldest steps let go when they hold too much (the memory, and the app, stay light)
+            long size = 0;
+            int keepN = 0;
+            foreach (var u in _undo) { size += u.Segments.Length + u.Brushes.Length; if (size > 120_000_000 && keepN >= 20) break; keepN++; }
+            if (keepN < _undo.Count) { var keep = _undo.Take(keepN).Reverse().ToList(); _undo.Clear(); foreach (var k in keep) _undo.Push(k); }
+        }
         _redo.Clear();
     }
 

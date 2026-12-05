@@ -389,7 +389,7 @@ public sealed partial class AnnotateViewModel
         {
             try
             {
-                var b = ShapeOf(s).Bounds;
+                var b = BoundsOf(s);
                 if (!b.IsEmpty && r.Contains(new Point(b.X + b.Width / 2, b.Y + b.Height / 2))) segs.Add(s);
             }
             catch { }

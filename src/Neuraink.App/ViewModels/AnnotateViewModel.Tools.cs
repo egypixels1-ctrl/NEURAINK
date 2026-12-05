@@ -86,6 +86,9 @@ public sealed partial class AnnotateViewModel
     public static bool IsText(Segment s) => s.TextObj != null;
 
     /// <summary>The ink of a stroke, or the area of a pen shape.</summary>
+    /// <summary>The box of a drawing (a brush stroke's kept, not worked out again).</summary>
+    public static Rect BoundsOf(Segment s) => s.TextObj == null && IsStrokeKind(s) ? StrokeGeometry.BoundsOf(s) : BoundsOf(s);
+
     public static Geometry ShapeOf(Segment s)
     {
         if (s.TextObj is { } t)
@@ -126,10 +129,19 @@ public sealed partial class AnnotateViewModel
 
     public Rect SelectionBounds()
     {
-        var r = Rect.Empty;
-        foreach (var s in Selection) r.Union(ShapeOf(s).Bounds);
-        // moving (floating): where the drawings are shown, not yet where they are written
-        if (!r.IsEmpty && FloatingSet != null && !FloatMatrix.IsIdentity) r.Transform(FloatMatrix);
+        Rect r;
+        if (FloatingSet != null)
+        {
+            // moving (floating): the box worked out once when they took off, shown where they are now
+            if (_floatBox == null) { var b = Rect.Empty; foreach (var s in Selection) b.Union(BoundsOf(s)); _floatBox = b; }
+            r = _floatBox.Value;
+            if (!r.IsEmpty && !FloatMatrix.IsIdentity) r.Transform(FloatMatrix);
+        }
+        else
+        {
+            r = Rect.Empty;
+            foreach (var s in Selection) r.Union(BoundsOf(s));
+        }
         var pr = PicturesBounds();
         if (!pr.IsEmpty) r.Union(pr);
         return r;
@@ -157,7 +169,7 @@ public sealed partial class AnnotateViewModel
     {
         if (!add) { Selection.Clear(); PictureSelection.Clear(); }
         foreach (var s in Ann.Segments.Where(x => (IsStrokeKind(x) || IsShape(x) || IsText(x)) && !IsFrozen(x)))
-            if (!Selection.Contains(s) && ShapeOf(s).Bounds.IntersectsWith(r)) Selection.Add(s);
+            if (!Selection.Contains(s) && BoundsOf(s).IntersectsWith(r)) Selection.Add(s);
         ExpandToGroups();
         foreach (var pic in Pictures)   // a picture only when wholly inside
             if (!pic.Data.Hidden && !pic.Data.Locked && !pic.Rect.IsEmpty && r.Contains(pic.Rect) && !PictureSelection.Contains(pic)) PictureSelection.Add(pic);
@@ -215,8 +227,11 @@ public sealed partial class AnnotateViewModel
     /// <summary>The floating drawings moved: the view moves them (it does not draw them again).</summary>
     public event Action? Floated;
 
+    private Rect? _floatBox;
+
     private void Land()
     {
+        _floatBox = null;
         FloatingSet = null;
         FloatMatrix = Matrix.Identity;
     }
