@@ -130,6 +130,8 @@ public sealed class NewDocumentWindow : Window
         };
         DockPanel.SetDock(_platform, Dock.Top);
         left.Children.Add(_platform);
+        // room round the tiles: one grows a little under the mouse and must not be cut at the edge
+        _tiles.Margin = new Thickness(6, 6, 0, 0);
         left.Children.Add(new ScrollViewer { Content = _tiles, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         grid.Children.Add(left);
 
@@ -305,12 +307,14 @@ public sealed class NewDocumentWindow : Window
         tile.MouseEnter += (_, _) =>
         {
             Grow(1.04);
+            Panel.SetZIndex(tile, 1);
             more.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(120)));
             if (tile != _picked) tile.SetResourceReference(Border.BorderBrushProperty, "BrandBrush");
         };
         tile.MouseLeave += (_, _) =>
         {
             Grow(1);
+            Panel.SetZIndex(tile, 0);
             more.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(changed ? 1 : 0, TimeSpan.FromMilliseconds(120)));
             if (tile != _picked) tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         };
