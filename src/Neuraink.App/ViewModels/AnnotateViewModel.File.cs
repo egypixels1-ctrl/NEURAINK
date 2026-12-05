@@ -89,6 +89,7 @@ public sealed partial class AnnotateViewModel
         if (Item == null || Image == null) return false;
         try
         {
+            StrokeGeometry.MakeOutlines(StrokeGeometry.OutlinesToMake(DrawOrder()));
             var shapes = ShownShapes();
             DocumentFiles.SaveAi(path, shapes, ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor(), IsDesign ? FrameRects() : null);
             if (CurrentTab != null) CurrentTab.DocumentPath = path;
@@ -111,6 +112,9 @@ public sealed partial class AnnotateViewModel
         _main.BeginWork(Loc.T("Work.Saving"));
         try
         {
+            // the outlines worked out on every core while the screen goes on (the slowest part of a big document)
+            var jobs = StrokeGeometry.OutlinesToMake(DrawOrder());
+            if (jobs.Count > 0) await Task.Run(() => StrokeGeometry.MakeOutlines(jobs));
             var shapes = DocumentFiles.Frozen(ShownShapes());
             var pics = ShownPictures();
             // the document as it is now (the work may go on while it is written)
@@ -267,6 +271,9 @@ public sealed partial class AnnotateViewModel
     public async void Export(string? format = null)
     {
         if (Item == null || Image == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
+        // the outlines worked out on every core first (the screen goes on meanwhile)
+        var jobs = StrokeGeometry.OutlinesToMake(DrawOrder());
+        if (jobs.Count > 0) await Task.Run(() => StrokeGeometry.MakeOutlines(jobs));
         var picked = PickedShapes();
         var shapes = picked.Count > 0 ? picked : ShownShapes();
         if (shapes.Count == 0 && !(IsDesign && Pictures.Count > 0)) { ShowToast(Loc.T("Pdf.Nothing")); return; }

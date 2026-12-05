@@ -544,6 +544,37 @@ public static class StrokeGeometry
         public Geometry? Outline;
     }
 
+    /// <summary>
+    /// Before saving or exporting: the outlines not worked out yet, gathered here (on the screen's thread), then
+    /// <see cref="MakeOutlines"/> works them out on every core at once (the screen does not wait).
+    /// </summary>
+    public static List<object> OutlinesToMake(IEnumerable<Segment> strokes)
+    {
+        var jobs = new List<object>();
+        foreach (var s in strokes)
+        {
+            if (s.Stroke is not { Count: > 0 } || s.Brush == null) continue;
+            var g = ForSegment(s);
+            if (Cache.TryGetValue(s, out var hit) && ReferenceEquals(hit.Geometry, g) && hit.Outline == null && g.IsFrozen) jobs.Add(hit);
+        }
+        return jobs;
+    }
+
+    public static void MakeOutlines(List<object> jobs) =>
+        Parallel.ForEach(jobs, j =>
+        {
+            var hit = (Cached)j;
+            try
+            {
+                var all = new GeometryGroup { FillRule = FillRule.Nonzero };
+                all.Children.Add(hit.Geometry);
+                var o = all.GetOutlinedPathGeometry();
+                o.Freeze();
+                hit.Outline ??= o;
+            }
+            catch { }
+        });
+
     /// <summary>One stroke as one filled outline (overlaps merged), kept until the stroke changes.</summary>
     public static Geometry OutlineOf(Segment s)
     {
