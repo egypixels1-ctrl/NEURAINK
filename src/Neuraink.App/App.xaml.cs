@@ -866,11 +866,14 @@ public partial class App : Application
                         Check(back?.Annotation?.Segments.Count == d.Ann.Segments.Count, "perf: the big document did not come back whole");
                         // opened (a new tab), then until the screen is free again (its first drawing done)
                         t.Restart();
+                        // as File ▸ Open does: the shapes made ahead on every core while the file is read
+                        if (back?.Annotation?.Segments is { } bs) Services.StrokeGeometry.Warm(bs);
+                        long warm = t.ElapsedMilliseconds;
                         if (back != null) d.OpenPackage(back, path);
                         long opened = t.ElapsedMilliseconds;
                         Dispatcher.BeginInvoke(() =>
                         {
-                            Perf($"perf: opened in {opened} ms, on the screen and free after {t.ElapsedMilliseconds} ms");
+                            Perf($"perf: opened in {opened} ms (shapes made ahead {warm} ms), on the screen and free after {t.ElapsedMilliseconds} ms");
                             FindView(window)?.FitNow();
                         }, DispatcherPriority.ApplicationIdle);
                     }, DispatcherPriority.Background);
