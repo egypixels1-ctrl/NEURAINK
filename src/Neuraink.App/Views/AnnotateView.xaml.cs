@@ -583,7 +583,7 @@ public partial class AnnotateView : UserControl
             if (_vm.IsGrabbingTip || (Keyboard.Modifiers & ModifierKeys.Control) != 0) { _vm.GrabTip(p); return; }
             // Shift: a straight line from where the stroke began (Shift+Alt: at steps of 15°)
             bool straight = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
-            if (straight) { _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom, straight: true, snap: alt); return; }
+            if (straight) { _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom, straight: true, snap: (Keyboard.Modifiers & ModifierKeys.Alt) != 0); return; }
             foreach (var q in Between(p)) _vm.ExtendStroke(q, Pressure(e), 0.6 / _zoom);
             _vm.ExtendStroke(p, Pressure(e), 0.6 / _zoom);
             return;
