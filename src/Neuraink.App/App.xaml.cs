@@ -854,12 +854,25 @@ public partial class App : Application
                         var path = Path.Combine(Path.GetTempPath(), "neuraink-speed.ai");
                         t.Restart();
                         d.WriteDocument(path);
-                        Perf($"perf: saved in {t.ElapsedMilliseconds} ms ({new FileInfo(path).Length / 1024} KB)");
+                        long first = t.ElapsedMilliseconds; t.Restart();
+                        d.LastThumbs?.Join(60000);
+                        long thumbs = t.ElapsedMilliseconds; t.Restart();
+                        d.WriteDocument(path);
+                        Perf($"perf: saved in {first} ms the first time, {t.ElapsedMilliseconds} ms again ({new FileInfo(path).Length / 1024} KB); the pictures for Home {thumbs} ms on their own thread");
+                        d.LastThumbs?.Join(60000);
                         t.Restart();
                         var back = DocumentFiles.ReadAi(path);
                         Perf($"perf: read back in {t.ElapsedMilliseconds} ms");
                         Check(back?.Annotation?.Segments.Count == d.Ann.Segments.Count, "perf: the big document did not come back whole");
-                        view.FitNow();
+                        // opened (a new tab), then until the screen is free again (its first drawing done)
+                        t.Restart();
+                        if (back != null) d.OpenPackage(back, path);
+                        long opened = t.ElapsedMilliseconds;
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            Perf($"perf: opened in {opened} ms, on the screen and free after {t.ElapsedMilliseconds} ms");
+                            FindView(window)?.FitNow();
+                        }, DispatcherPriority.ApplicationIdle);
                     }, DispatcherPriority.Background);
                 }, DispatcherPriority.ContextIdle);
                 break;

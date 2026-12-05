@@ -540,6 +540,20 @@ public static class StrokeGeometry
     {
         /// <summary>Where it is: worked out once (a brush stroke's box is slow to find again and again).</summary>
         public Rect? Box;
+        /// <summary>Its filled outline (for saving, exporting and the pictures for Home): the slowest thing to work out, kept.</summary>
+        public Geometry? Outline;
+    }
+
+    /// <summary>One stroke as one filled outline (overlaps merged), kept until the stroke changes.</summary>
+    public static Geometry OutlineOf(Segment s)
+    {
+        var g = ForSegment(s);
+        if (Cache.TryGetValue(s, out var hit) && ReferenceEquals(hit.Geometry, g))
+        {
+            if (hit.Outline == null) { var o = Outline([s]); if (o.CanFreeze) o.Freeze(); hit.Outline = o; }
+            return hit.Outline;
+        }
+        return Outline([s]);
     }
 
     /// <summary>The box of a stroke (kept with its shape until the stroke changes).</summary>

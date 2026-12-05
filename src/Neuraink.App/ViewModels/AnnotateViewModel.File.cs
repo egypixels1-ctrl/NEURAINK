@@ -13,7 +13,7 @@ public sealed partial class AnnotateViewModel
     /// <summary>The drawings shown (hidden ones are not written, like hidden layers in Illustrator), each as its own shape with its opacity.</summary>
     private List<DocumentFiles.Shape> ShownShapes() =>
         DrawOrder().Where(s => (s.Stroke is { Count: > 0 } && s.Brush != null || IsText(s)) && !IsHidden(s))
-                   .SelectMany(s => IsText(s) ? TextShapes(s) : new List<DocumentFiles.Shape> { IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1)) }).ToList();
+                   .SelectMany(s => IsText(s) ? TextShapes(s) : new List<DocumentFiles.Shape> { IsDesign ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.OutlineOf(s), Math.Clamp(s.Opacity ?? 1, 0, 1)) }).ToList();
 
     /// <summary>A text written out: each run in its own fill (a word, a letter or the harakat coloured apart), the text's stroke round each.</summary>
     private List<DocumentFiles.Shape> TextShapes(Segment s)
@@ -29,7 +29,7 @@ public sealed partial class AnnotateViewModel
 
     /// <summary>Design Mode: a drawing with its own fill and stroke (the training never sees these colours).</summary>
     private DocumentFiles.Shape DesignShape(Segment s) =>
-        new(s.TextObj is { } t ? TextLayout.Outline(t) : StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1) * Math.Clamp(s.Brush?.Opacity ?? 1, 0.05, 1),
+        new(s.TextObj is { } t ? TextLayout.Outline(t) : StrokeGeometry.OutlineOf(s), Math.Clamp(s.Opacity ?? 1, 0, 1) * Math.Clamp(s.Brush?.Opacity ?? 1, 0.05, 1),
             FillOf(s), StrokeOf(s), StrokePxOf(s), FillOf(s) == null);
 
     /// <summary>
@@ -42,7 +42,7 @@ public sealed partial class AnnotateViewModel
         if (IsSelectMode) picked.UnionWith(Selection);
         else if (SelectedStroke is { } s1) picked.Add(s1);
         return DrawOrder().Where(s => picked.Contains(s) && (s.Stroke is { Count: > 0 } && s.Brush != null || IsText(s)) && !IsHidden(s))
-                          .Select(s => IsDesign || IsText(s) ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.Outline([s]), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
+                          .Select(s => IsDesign || IsText(s) ? DesignShape(s) : new DocumentFiles.Shape(StrokeGeometry.OutlineOf(s), Math.Clamp(s.Opacity ?? 1, 0, 1), ColorOf(s))).ToList();
     }
 
     /// <summary>The pictures shown, for the PDF part of a document (a library piece's own picture under them).</summary>
@@ -89,10 +89,11 @@ public sealed partial class AnnotateViewModel
         if (Item == null || Image == null) return false;
         try
         {
-            DocumentFiles.SaveAi(path, ShownShapes(), ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor(), IsDesign ? FrameRects() : null);
+            var shapes = ShownShapes();
+            DocumentFiles.SaveAi(path, shapes, ShownPictures(), Image.PixelWidth, Image.PixelHeight, Package(), PageColor(), IsDesign ? FrameRects() : null);
             if (CurrentTab != null) CurrentTab.DocumentPath = path;
             if (IsDesign && _board != null && _board.DocumentPath != path) { _board.DocumentPath = path; SaveBoard(now: true); }
-            WriteThumb(path);
+            WriteThumb(path, shapes);
             _main.RememberFile(path, IsDesign ? "design" : "knowledge");
             ShowToast(Loc.F("File.Saved", Path.GetFileName(path)));
             return true;
@@ -125,7 +126,7 @@ public sealed partial class AnnotateViewModel
             _main.RememberFile(path, IsDesign ? "design" : "knowledge");
             _main.EndWork(Loc.F("Work.Saved", Path.GetFileName(path)));
             // the pictures for Home, when nothing else is running
-            Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path, shapes), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             return true;
         }
         catch (Exception ex)
@@ -183,33 +184,51 @@ public sealed partial class AnnotateViewModel
     /// The pictures of a document on the Home screen, kept with the settings: the artboard in front when it was saved (its
     /// page, pictures, drawings and texts), and each artboard of it (Home turns through them).
     /// </summary>
-    private void WriteThumb(string path)
+    private void WriteThumb(string path, List<DocumentFiles.Shape>? shown = null)
     {
         try
         {
             if (Image == null) return;
             var file = HomeViewModel.ThumbPath(path);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var shapes = ShownShapes();
-            var placed = PlacedPictures();
+            var shapes = DocumentFiles.Frozen(shown ?? ShownShapes());
+            // the pictures made on their own thread (the work goes on): what they need is fixed now
+            var placed = PlacedPictures().Select(p => p with { Image = p.Image.IsFrozen ? p.Image : (BitmapSource)p.Image.GetCurrentValueAsFrozen() }).ToList();
             var bg = (IsDesign ? PageColor() : null) ?? Colors.White;
             var boxes = HasFrames ? FrameRects() : new List<Rect> { new(0, 0, Image.PixelWidth, Image.PixelHeight) };
             int cur = HasFrames ? Math.Clamp(CurrentFrame, 0, boxes.Count - 1) : 0;
-            void Write(string to, Rect box)
+            var t = new System.Threading.Thread(() =>
             {
-                double scale = Math.Min(1, 600 / Math.Max(1, Math.Max(box.Width, box.Height)));
-                var bmp = DocumentFiles.RenderPng(shapes, box, scale, bg, smooth: true, 96, placed);
-                var enc = new PngBitmapEncoder();
-                enc.Frames.Add(BitmapFrame.Create(bmp));
-                using var fs = File.Create(to);
-                enc.Save(fs);
-            }
-            Write(file, boxes[cur]);
-            for (int i = 0; i < boxes.Count && boxes.Count > 1; i++) Write(HomeViewModel.PagePath(file, i), boxes[i]);
-            File.WriteAllText(Path.ChangeExtension(file, ".json"), $"{{\"count\":{boxes.Count},\"current\":{cur}}}");
+                try
+                {
+                    var at = shapes.Select(x => { var b = x.Outline.Bounds; if (!b.IsEmpty && x.HasStroke) b.Inflate(x.StrokeWidth, x.StrokeWidth); return b; }).ToList();
+                    void Write(string to, Rect box)
+                    {
+                        // only what reaches this artboard
+                        var mine = boxes.Count == 1 ? shapes : shapes.Where((_, i) => at[i].IsEmpty || at[i].IntersectsWith(box)).ToList();
+                        double scale = Math.Min(1, 600 / Math.Max(1, Math.Max(box.Width, box.Height)));
+                        var bmp = DocumentFiles.RenderPng(mine, box, scale, bg, smooth: true, 96, placed);
+                        var enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(bmp));
+                        using var fs = File.Create(to);
+                        enc.Save(fs);
+                    }
+                    Write(file, boxes[cur]);
+                    for (int i = 0; i < boxes.Count && boxes.Count > 1; i++) Write(HomeViewModel.PagePath(file, i), boxes[i]);
+                    File.WriteAllText(Path.ChangeExtension(file, ".json"), $"{{\"count\":{boxes.Count},\"current\":{cur}}}");
+                }
+                catch { }
+                finally { System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+            }) { IsBackground = true, Name = "thumbs" };
+            t.SetApartmentState(System.Threading.ApartmentState.STA);
+            t.Start();
+            LastThumbs = t;
         }
         catch { }
     }
+
+    /// <summary>The speed test: the thread making the pictures for Home (to wait for it).</summary>
+    internal System.Threading.Thread? LastThumbs { get; private set; }
 
     /// <summary>File ▸ Save As: the piece as a .ai document (Illustrator opens it; NEURAINK opens it live).</summary>
     public void SaveDocumentAs()
@@ -351,7 +370,10 @@ public sealed partial class AnnotateViewModel
         if (CurrentTab != null) CurrentTab.DocumentPath = path;
         // Design Mode: where the work was when it was saved (the artboard, the zoom and place, the layer, the tool)
         if (IsDesign && pkg.View is { } v && Item?.Id == item.Id) RestoreView(v);
-        Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        // its pictures for Home: made again only when they are missing or older than the file (opening stays light)
+        bool fresh = false;
+        try { var th = HomeViewModel.ThumbPath(path); fresh = File.Exists(th) && File.GetLastWriteTimeUtc(th) >= File.GetLastWriteTimeUtc(path).AddSeconds(-5); } catch { }
+        if (!fresh) Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         _main.RememberFile(path, IsDesign ? "design" : "knowledge");
         return true;
     }
