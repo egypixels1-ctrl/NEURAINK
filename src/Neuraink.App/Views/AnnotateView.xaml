@@ -1133,6 +1133,7 @@
                                             <TextBlock Text="{Binding BrushInUseInfo}" FontSize="11" Opacity="0.6" TextTrimming="CharacterEllipsis" />
                                         </StackPanel>
                                     </DockPanel>
+                                </Border>
                             </Button>
                             <StackPanel Visibility="{Binding BrushesOpen, Converter={StaticResource BoolToVis}}">
                             <ListBox x:Name="BrushListBox" ItemsSource="{Binding BrushList}" MaxHeight="230" FlowDirection="LeftToRight" HorizontalContentAlignment="Stretch"
