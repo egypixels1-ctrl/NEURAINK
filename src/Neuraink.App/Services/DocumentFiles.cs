@@ -96,7 +96,7 @@ public static class DocumentFiles
     /// compressed). Without <paramref name="data"/> it is a plain PDF (File ▸ Export).
     /// </summary>
     public static void SaveAi(string path, IReadOnlyList<Shape> shapes, IReadOnlyList<Picture> pictures, double width, double height, NeurainkPackage? data, Color? page = null,
-        IReadOnlyList<Rect>? artboards = null)
+        IReadOnlyList<Rect>? artboards = null, IProgress<double>? progress = null)
     {
         // the pages: one per artboard (Illustrator opens the first; a PDF shows them all), each cut from the same drawing
         IReadOnlyList<Rect> pages = artboards is { Count: > 0 } ? artboards : new List<Rect> { new Rect(0, 0, width, height) };
@@ -110,8 +110,10 @@ public static class DocumentFiles
             c.Append("q /").Append(gs).Append(" gs ").Append(F(r.Width * K)).Append(" 0 0 ").Append(F(r.Height * K)).Append(' ')
              .Append(F(r.X * K)).Append(' ').Append(F((height - r.Y - r.Height) * K)).Append(" cm /Im").Append(i + 1).Append(" Do Q\n");
         }
+        int done = 0, total = Math.Max(1, shapes.Count);
         foreach (var shape in shapes)
         {
+            if (++done % 64 == 0) progress?.Report(0.85 * done / total);
             var pg = PathGeometry.CreateFromGeometry(shape.Outline);
             bool faded = shape.Opacity < 0.999;
             if (faded) { var gs = Gs(shape.Opacity); states.Add(gs); c.Append("q /").Append(gs).Append(" gs\n"); }
@@ -189,7 +191,9 @@ public static class DocumentFiles
         W($"xref\n0 {objs.Count + 1}\n0000000000 65535 f \n");
         foreach (var o in offsets) W($"{o:0000000000} 00000 n \n");
         W($"trailer\n<< /Size {objs.Count + 1} /Root 1 0 R /Info << /Producer (NEURAINK) /Creator (NEURAINK) >> >>\nstartxref\n{xref}\n%%EOF\n");
+        progress?.Report(0.95);
         File.WriteAllBytes(path, outp.ToArray());
+        progress?.Report(1);
     }
 
     /// <summary>The NEURAINK data inside a saved document (.ai / .pdf made by NEURAINK); null for any other file.</summary>
@@ -221,7 +225,37 @@ public static class DocumentFiles
     }
 
     /// <summary>A picture as JPEG bytes for the PDF (white under its transparent parts).</summary>
+    /// <summary>The JPEG of each picture, made once (saving again does not encode it again).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BitmapSource, byte[]> JpegCache = new();
+
+    /// <summary>The shapes made safe for another thread (saving in the background): their outlines frozen.</summary>
+    public static List<Shape> Frozen(IEnumerable<Shape> shapes)
+    {
+        var list = new List<Shape>();
+        foreach (var x in shapes)
+        {
+            var g = x.Outline;
+            if (!g.IsFrozen)
+            {
+                var c = g.CloneCurrentValue();
+                if (c.CanFreeze) c.Freeze();
+                else { var flat = g.GetFlattenedPathGeometry(); flat.Freeze(); c = flat; }
+                g = c;
+            }
+            list.Add(x with { Outline = g });
+        }
+        return list;
+    }
+
     public static byte[] Jpeg(BitmapSource src)
+    {
+        if (JpegCache.TryGetValue(src, out var done)) return done;
+        var made = MakeJpeg(src);
+        try { JpegCache.AddOrUpdate(src, made); } catch { }
+        return made;
+    }
+
+    private static byte[] MakeJpeg(BitmapSource src)
     {
         var flat = new RenderTargetBitmap(src.PixelWidth, src.PixelHeight, 96, 96, PixelFormats.Pbgra32);
         var dv = new DrawingVisual();

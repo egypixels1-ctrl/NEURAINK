@@ -661,4 +661,14 @@
     <sys:String x:Key="Lib.OpenAi">Open the .ai in Illustrator</sys:String>
     <sys:String x:Key="Lib.AiDrawnTip">Your brush writing over it is kept as an Illustrator file (.ai) — right click: open it</sys:String>
     <sys:String x:Key="Doc.Platforms">Platforms</sys:String>
+    <sys:String x:Key="Work.Saving">Saving…</sys:String>
+    <sys:String x:Key="Work.Saved">Saved ✓ {0}</sys:String>
+    <sys:String x:Key="Work.Opening">Opening…</sys:String>
+    <sys:String x:Key="Work.Exporting">Exporting…</sys:String>
+    <sys:String x:Key="Preset.Edit">Edit size…</sys:String>
+    <sys:String x:Key="Preset.Reset">Back to its own size</sys:String>
+    <sys:String x:Key="Preset.ToSaved">Copy to Saved</sys:String>
+    <sys:String x:Key="Preset.More">More</sys:String>
+    <sys:String x:Key="Preset.Ratio">Ratio</sys:String>
+    <sys:String x:Key="Preset.Changed">Changed — its own size: {0}</sys:String>
 </ResourceDictionary>

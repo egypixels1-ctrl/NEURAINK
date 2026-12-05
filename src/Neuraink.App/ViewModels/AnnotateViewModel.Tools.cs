@@ -128,6 +128,8 @@ public sealed partial class AnnotateViewModel
     {
         var r = Rect.Empty;
         foreach (var s in Selection) r.Union(ShapeOf(s).Bounds);
+        // moving (floating): where the drawings are shown, not yet where they are written
+        if (!r.IsEmpty && FloatingSet != null && !FloatMatrix.IsIdentity) r.Transform(FloatMatrix);
         var pr = PicturesBounds();
         if (!pr.IsEmpty) r.Union(pr);
         return r;
@@ -191,14 +193,41 @@ public sealed partial class AnnotateViewModel
     public void ApplyTransform(Matrix m)
     {
         if (_base == null) return;
-        for (int i = 0; i < Selection.Count && i < _base.Count; i++) CopyTransformed(_base[i], Selection[i], m);
+        // while the mouse moves, the drawings float: the view moves what it has drawn (nothing is worked out again);
+        // they are written where they land when the mouse lets go
+        FloatingSet ??= Selection.ToHashSet();
+        FloatMatrix = m;
         ApplyPictureTransform(m);
-        Redraw?.Invoke();
+        Floated?.Invoke();
+    }
+
+    /// <summary>The speed test: a move worked out on every drawing at once (the way it was done before floating).</summary>
+    public void ApplyTransformNow(Matrix m)
+    {
+        if (_base == null) return;
+        for (int i = 0; i < Selection.Count && i < _base.Count; i++) CopyTransformed(_base[i], Selection[i], m);
+    }
+
+    // ---- floating: drawings moved by the view while the mouse moves (move, scale, turn; an artboard moved with them)
+    /// <summary>The drawings floating now (null: none) and the matrix they are shown through.</summary>
+    public HashSet<Segment>? FloatingSet { get; private set; }
+    public Matrix FloatMatrix { get; private set; } = Matrix.Identity;
+    /// <summary>The floating drawings moved: the view moves them (it does not draw them again).</summary>
+    public event Action? Floated;
+
+    private void Land()
+    {
+        FloatingSet = null;
+        FloatMatrix = Matrix.Identity;
     }
 
     public void EndTransform()
     {
         if (_base == null) return;
+        // they are written where they landed
+        if (FloatingSet != null)
+            for (int i = 0; i < Selection.Count && i < _base.Count; i++) CopyTransformed(_base[i], Selection[i], FloatMatrix);
+        Land();
         _base = null;
         EndPictureTransform();
         foreach (var s in Selection.Where(IsStrokeKind)) s.Edited = true;

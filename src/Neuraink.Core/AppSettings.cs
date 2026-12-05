@@ -57,6 +57,8 @@ public sealed class AppSettings
     /// <summary>File ▸ New Document: the unit its sizes are shown in (px | pt | mm | cm | in), and the platform of its Platforms tab.</summary>
     public string DocUnit { get; set; } = "px";
     public string DocPlatform { get; set; } = "Instagram";
+    /// <summary>The ready sizes changed by hand (⋮ ▸ Edit size): "web/Web Large", "platforms/Instagram/Story", "home/Home.A4" → the size used instead.</summary>
+    public Dictionary<string, DocPreset> DocOverrides { get; set; } = [];
     /// <summary>Last picked accent colours (newest first, up to 6).</summary>
     public List<string> RecentAccents { get; set; } = [];
     /// <summary>Last colours picked in the colour window (newest first).</summary>
@@ -208,6 +210,9 @@ public sealed class DocPreset
     public string Unit { get; set; } = "px";
     /// <summary>Its aspect as the platform gives it ("4:5", "1.91:1"); null: worked out from the size.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public string? Ratio { get; set; }
+    /// <summary>A ratio typed by hand (kept with a size changed by hand).</summary>
+    public string? RatioText { get; set; }
+    public DocPreset Copy() => new() { Name = Name, Width = Width, Height = Height, Unit = Unit, Ratio = Ratio, RatioText = RatioText };
 }
 
 /// <summary>A group of the Brushes list: its name, and whether it is folded.</summary>

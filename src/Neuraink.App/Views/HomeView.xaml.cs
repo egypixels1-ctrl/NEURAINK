@@ -22,6 +22,24 @@ public partial class HomeView : UserControl
         SortMenu.IsOpen = true;
     }
 
+    /// <summary>⋮ on a size: Edit size…, Back to its own size.</summary>
+    private void OnPresetMore(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (Vm == null || sender is not FrameworkElement fe || fe.Tag is not HomePreset p) return;
+        var menu = new ContextMenu { PlacementTarget = fe, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        var edit = new MenuItem { Header = Services.Loc.T("Preset.Edit") };
+        edit.Click += (_, _) => Vm.EditPreset(p);
+        menu.Items.Add(edit);
+        if (p.Changed)
+        {
+            var reset = new MenuItem { Header = Services.Loc.T("Preset.Reset") };
+            reset.Click += (_, _) => Vm.ResetPreset(p);
+            menu.Items.Add(reset);
+        }
+        menu.IsOpen = true;
+    }
+
     private void OnWorkClick(object sender, RoutedEventArgs e) => Vm?.OpenCommand.Execute((sender as FrameworkElement)?.Tag as HomeWork);
 
     private static HomeWork? WorkOf(object sender) =>

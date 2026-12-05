@@ -9,6 +9,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // the work bar fills smoothly to where the job is
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is ViewModels.MainViewModel vm)
+                vm.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName == nameof(ViewModels.MainViewModel.WorkProgress))
+                        WorkScale.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty,
+                            new System.Windows.Media.Animation.DoubleAnimation(vm.WorkProgress, TimeSpan.FromMilliseconds(vm.WorkProgress <= 0 ? 0 : 180)) { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() });
+                };
+        };
         // small screens: the window never opens larger than the work area
         var area = SystemParameters.WorkArea;
         if (Width > area.Width || Height > area.Height)

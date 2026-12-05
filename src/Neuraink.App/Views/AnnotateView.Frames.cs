@@ -52,6 +52,22 @@ public partial class AnnotateView
         }
     }
 
+    /// <summary>The speed test: one whole drawing of the picture, in milliseconds.</summary>
+    public double MeasureDraw()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Draw();
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
+    /// <summary>The speed test: one move of floating drawings (what the mouse costs now), in milliseconds.</summary>
+    public double MeasureFloat()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        OnFloated();
+        return sw.Elapsed.TotalMilliseconds;
+    }
+
     /// <summary>The view fitted to the artboards (the screenshot test).</summary>
     public void FitNow() => Fit();
 
@@ -142,11 +158,51 @@ public partial class AnnotateView
             }
             foreach (var h in FrameHandles(r))
             {
-                var dot = new Shapes.Rectangle { Width = 8 * px, Height = 8 * px, Fill = Brushes.White, Stroke = new SolidColorBrush(Accent), StrokeThickness = px, IsHitTestVisible = false };
-                Canvas.SetLeft(dot, h.P.X - 4 * px); Canvas.SetTop(dot, h.P.Y - 4 * px);
+                // the handle under the mouse: bigger, in the brand colour (it is the one a press takes)
+                bool hot = _hotHandle == (h.Dx, h.Dy);
+                double size = (hot ? 11 : 8) * px;
+                var dot = new Shapes.Rectangle { Width = size, Height = size, Fill = hot ? new SolidColorBrush(Accent) : Brushes.White, Stroke = new SolidColorBrush(Accent), StrokeThickness = px, IsHitTestVisible = false };
+                Canvas.SetLeft(dot, h.P.X - size / 2); Canvas.SetTop(dot, h.P.Y - size / 2);
                 FrameLabels.Children.Add(dot);
             }
         }
+    }
+
+    // ---- the mouse over an artboard (Artboard tool, or one taken by its name): an arrow on its handles, like Illustrator
+    private (int, int)? _hotHandle;
+
+    /// <summary>The arrow for a handle: ↖↘ / ↗↙ on the corners, ↕ on the top and bottom, ↔ on the sides.</summary>
+    private static Cursor HandleCursor(int dx, int dy) =>
+        dx == 0 ? Cursors.SizeNS : dy == 0 ? Cursors.SizeWE : dx == dy ? Cursors.SizeNWSE : Cursors.SizeNESW;
+
+    /// <summary>
+    /// The mouse moves (no button) with artboards in hand: on a handle, its arrow (and the handle grows); inside an artboard,
+    /// the move cursor; on the pasteboard with the Artboard tool, a cross (a new one is drawn there). True: the cursor is set.
+    /// </summary>
+    private bool FrameHover(Point p)
+    {
+        if (_vm == null || !_vm.FrameEditing) { SetHotHandle(null); return false; }
+        var rects = _vm.FrameRects();
+        double tol = 8 / _zoom;
+        if (_vm.PickedFrameCount == 1 && _vm.CurrentFrame < rects.Count)
+            foreach (var h in FrameHandles(rects[_vm.CurrentFrame]))
+                if (Math.Abs(h.P.X - p.X) <= tol && Math.Abs(h.P.Y - p.Y) <= tol)
+                {
+                    SetHotHandle((h.Dx, h.Dy));
+                    Overlay.Cursor = HandleCursor(h.Dx, h.Dy);
+                    return true;
+                }
+        SetHotHandle(null);
+        if (!_vm.IsArtboardMode) return false;
+        Overlay.Cursor = _vm.FrameAt(p) >= 0 ? Cursors.SizeAll : Cursors.Cross;
+        return true;
+    }
+
+    private void SetHotHandle((int, int)? h)
+    {
+        if (_hotHandle == h) return;
+        _hotHandle = h;
+        DrawFrames();
     }
 
     /// <summary>White or black, whichever reads on the accent (a light accent: black marks).</summary>

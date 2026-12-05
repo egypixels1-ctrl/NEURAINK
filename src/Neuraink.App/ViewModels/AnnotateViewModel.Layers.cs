@@ -46,7 +46,7 @@ public sealed partial class LayerRow : ObservableObject
 /// </summary>
 public sealed partial class AnnotateViewModel
 {
-    public ObservableCollection<LayerRow> LayerRows { get; } = [];
+    public RangeCollection<LayerRow> LayerRows { get; } = [];
     public event Action? LayersChanged;
     private readonly HashSet<string> _collapsed = [];
     private int _currentLayer;
@@ -132,13 +132,14 @@ public sealed partial class AnnotateViewModel
     /// <summary>The rows of the panel built again (after any change of the drawings or the layers).</summary>
     public void RebuildLayers()
     {
-        LayerRows.Clear();
-        if (Item == null) { LayersCount = ""; return; }
+        var rows = new List<LayerRow>();
+        if (Item == null) { LayerRows.ResetTo(rows); LayersCount = ""; return; }
         var layers = EnsureLayers();
         foreach (var l in layers)
         {
             var lb = BrushOf(l.Color);
             var items = Ann.Segments.Where(s => s.Layer == l.Id).Reverse().ToList();   // the newest on top
+            var byGroup = items.Where(x => x.Group != null).GroupBy(x => x.Group!.Value).ToDictionary(g => g.Key, g => g.ToList());
             var pics = Pictures.Where(p => p.Data.Layer == l.Id).Reverse().ToList();
             string lkey = "L" + l.Id;
             var lrow = new LayerRow
@@ -146,7 +147,7 @@ public sealed partial class AnnotateViewModel
                 Kind = "layer", Depth = 0, LayerId = l.Id, Name = l.Name, LayerBrush = lb, HasChildren = items.Count + pics.Count > 0,
                 Hidden = l.Hidden, Locked = l.Locked, Expanded = !_collapsed.Contains(lkey), Current = l.Id == CurrentLayerId,
             };
-            LayerRows.Add(lrow);
+            rows.Add(lrow);
             if (!lrow.Expanded) continue;
             var groupsDone = new HashSet<int>();
             foreach (var s in items)
@@ -154,7 +155,7 @@ public sealed partial class AnnotateViewModel
                 if (s.Group is int g)
                 {
                     if (!groupsDone.Add(g)) continue;
-                    var members = items.Where(x => x.Group == g).ToList();
+                    var members = byGroup[g];
                     string gkey = $"G{l.Id}:{g}";
                     var grow = new LayerRow
                     {
@@ -162,19 +163,20 @@ public sealed partial class AnnotateViewModel
                         Thumb = GroupThumb(members), ThumbBrush = Brushes.Black,
                         Hidden = members.All(x => x.Hidden), Locked = members.All(x => x.Locked), Expanded = !_collapsed.Contains(gkey),
                     };
-                    LayerRows.Add(grow);
-                    if (grow.Expanded) foreach (var m in members) LayerRows.Add(ItemRow(m, 2, lb));
+                    rows.Add(grow);
+                    if (grow.Expanded) foreach (var m in members) rows.Add(ItemRow(m, 2, lb));
                     continue;
                 }
-                LayerRows.Add(ItemRow(s, 1, lb));
+                rows.Add(ItemRow(s, 1, lb));
             }
             foreach (var p in pics)
-                LayerRows.Add(new LayerRow
+                rows.Add(new LayerRow
                 {
                     Kind = "picture", Depth = 1, LayerId = l.Id, Pic = p, Name = $"<{Loc.T("Layers.Image")}> {p.Name}", Image = p.Image, LayerBrush = lb,
                     Hidden = p.Data.Hidden, Locked = p.Data.Locked,
                 });
         }
+        LayerRows.ResetTo(rows);
         LayersCount = Loc.F(layers.Count == 1 ? "Layers.CountOne" : "Layers.Count", layers.Count);
         SyncLayerSelection();
     }

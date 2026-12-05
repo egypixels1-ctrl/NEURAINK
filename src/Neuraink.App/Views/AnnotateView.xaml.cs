@@ -73,7 +73,7 @@ public partial class AnnotateView : UserControl
     {
         if (_vm != null)
         {
-            _vm.Redraw -= Draw; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
+            _vm.Redraw -= RequestDraw; _vm.Floated -= OnFloated; _vm.Opened -= OnOpened; _vm.LiveStroke -= OnLiveStroke; _vm.BrushReverted -= OnBrushReverted; _vm.BrushFollowed -= OnBrushFollowed;
             _vm.PropertyChanged -= OnVmChanged; _vm.SavingView -= OnSavingView; _vm.PicturesChanged -= UpdateReference; _vm.LocateRow -= OnLocateRow;
             _vm.TextEditRequested -= OnTextEditRequested; _vm.TextStyleChanged -= StyleEditor; _vm.TextRestyled -= StyleEditor; _vm.BrushListOpened -= OnBrushListOpened; _vm.FramesRedraw -= OnFramesRedraw; _vm.BrushChangedGlow -= OnBrushGlow; _vm.FrameAdded -= OnFrameAdded; _vm.TextWillChange -= RememberEditor;
             CommitEditor();
@@ -81,7 +81,7 @@ public partial class AnnotateView : UserControl
         _vm = vm;
         if (_vm != null)
         {
-            _vm.Redraw += Draw; _vm.Opened += OnOpened; _vm.LiveStroke += OnLiveStroke;
+            _vm.Redraw += RequestDraw; _vm.Floated += OnFloated; _vm.Opened += OnOpened; _vm.LiveStroke += OnLiveStroke;
             _vm.BrushReverted += OnBrushReverted; _vm.BrushFollowed += OnBrushFollowed;
             _vm.EditBrushDialog = BrushOptionsWindow.Show;
             _vm.NewArtboardDialog = NewArtboardWindow.Ask;
@@ -324,12 +324,17 @@ public partial class AnnotateView : UserControl
     {
         _zoom = Math.Clamp(z, MinZoom, 8);
         Zoom.ScaleX = Zoom.ScaleY = _zoom;
-        DrawFrames();
         if (_vm?.CurrentTab is { } tab && _vm.Image != null) tab.Zoom = _zoom;
         UpdateReference();
-        Draw();
+        // the lines that keep one screen pixel are drawn again once the zoom settles (the wheel turning fast: once, not per notch)
+        _zoomSettle ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromMilliseconds(70), System.Windows.Threading.DispatcherPriority.Render,
+            (_, _) => { _zoomSettle!.Stop(); DrawFrames(); Draw(); }, Dispatcher);
+        _zoomSettle.Stop();
+        _zoomSettle.Start();
         Dispatcher.BeginInvoke(DrawRulers, System.Windows.Threading.DispatcherPriority.Loaded);
     }
+
+    private System.Windows.Threading.DispatcherTimer? _zoomSettle;
 
     /// <summary>
     /// Zoom that keeps one point still (like Illustrator and Photoshop): the point under the mouse stays under the mouse while
@@ -556,6 +561,7 @@ public partial class AnnotateView : UserControl
         var p = e.GetPosition(Overlay);
         _mouse = p;
         if (_frameOp != null) { if (e.LeftButton == MouseButtonState.Pressed) FrameToolMove(p); else FrameToolUp(p); return; }
+        if (e.LeftButton != MouseButtonState.Pressed && FrameHover(p)) return;
         if (_shapeFrom is { } sf0)
         {
             if (e.LeftButton != MouseButtonState.Pressed) { _shapeFrom = null; DrawLive(); return; }
@@ -1391,6 +1397,8 @@ public partial class AnnotateView : UserControl
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) != 0, shift = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         bool arrow = key is Key.Left or Key.Right or Key.Up or Key.Down;
+        // Ctrl+Alt+Shift+P: how long a drawing takes, in a corner (to tell where it feels heavy)
+        if (key == Key.P && ctrl && shift && (Keyboard.Modifiers & ModifierKeys.Alt) != 0) { _perf = !_perf; Draw(); e.Handled = true; return; }
         if (key == Key.Escape && CancelFrameOp()) { e.Handled = true; return; }
         // artboards in hand (the Artboard tool, or one taken by its name): arrows, Delete, Ctrl+A / C / V, Esc
         if (Keyboard.FocusedElement is not TextBox && FrameKey(key, (Keyboard.Modifiers & ModifierKeys.Control) != 0, (Keyboard.Modifiers & ModifierKeys.Shift) != 0)) { e.Handled = true; return; }
@@ -1580,15 +1588,76 @@ public partial class AnnotateView : UserControl
     /// <summary>The whole picture: the regions and strokes (only when they change), then what follows the mouse.</summary>
     private void Draw()
     {
+        _drawPending = false;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
         DrawScene();
         DrawLive();
+        ShowPerf(sw.Elapsed.TotalMilliseconds);
+    }
+
+    // ---- speed: the picture is drawn once for everything that changed in one go (not once per change)
+    private bool _drawPending;
+
+    /// <summary>Something changed: drawn once, just before the screen is shown again (many changes in one go: one drawing).</summary>
+    private void RequestDraw()
+    {
+        if (_drawPending) return;
+        _drawPending = true;
+        Dispatcher.BeginInvoke(() => { if (_drawPending) Draw(); }, System.Windows.Threading.DispatcherPriority.Render);
+    }
+
+    /// <summary>What each drawing put on the overlay (floating drawings are moved, not drawn again).</summary>
+    private readonly Dictionary<Segment, List<UIElement>> _drawn = new(ReferenceEqualityComparer.Instance);
+    private readonly MatrixTransform _float = new();
+
+    private void Track(Segment s, UIElement el)
+    {
+        if (!_drawn.TryGetValue(s, out var list)) _drawn[s] = list = [];
+        list.Add(el);
+        if (_vm?.FloatingSet is { } fs && fs.Contains(s)) el.RenderTransform = _float;
+    }
+
+    /// <summary>The floating drawings moved: their shapes on the overlay go through the matrix (nothing drawn again).</summary>
+    private void OnFloated()
+    {
+        if (_vm?.FloatingSet is not { } fs) return;
+        _float.Matrix = _vm.FloatMatrix;
+        foreach (var s in fs)
+            if (_drawn.TryGetValue(s, out var list))
+                foreach (var el in list) if (!ReferenceEquals(el.RenderTransform, _float)) el.RenderTransform = _float;
+        DrawLive();
+        if (_vm.Pictures.Count > 0) UpdateReference();
+    }
+
+    // ---- Ctrl+Alt+Shift+P: how long a drawing takes (ms) and how many shapes, in a corner
+    private bool _perf;
+    private TextBlock? _perfText;
+
+    private void ShowPerf(double ms)
+    {
+        if (!_perf) { if (_perfText != null) _perfText.Visibility = Visibility.Collapsed; return; }
+        if (_perfText == null)
+        {
+            _perfText = new TextBlock
+            {
+                Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(200, 0, 0, 0)), Padding = new Thickness(8, 4, 8, 4), FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 24, 24), IsHitTestVisible = false,
+                FlowDirection = FlowDirection.LeftToRight,
+            };
+            if (Scroller.Parent is Panel host) host.Children.Add(_perfText);
+        }
+        _perfText.Visibility = Visibility.Visible;
+        _perfText.Text = $"{ms:0.0} ms · {Overlay.Children.Count} shapes · {_vm?.Ann.Segments.Count ?? 0} drawings · zoom {_zoom * 100:0}%";
     }
 
     private static Color Accent => ThemeService.AccentColor;
 
     private void DrawScene()
     {
+        _drawPending = false;
         Overlay.Children.Clear();
+        _drawn.Clear();
+        if (_vm?.FloatingSet == null) _float.Matrix = Matrix.Identity;
         if (_vm?.Image is not { } img) { Live.Children.Clear(); return; }
         Overlay.Width = Live.Width = img.PixelWidth;
         Overlay.Height = Live.Height = img.PixelHeight;
@@ -1620,6 +1689,7 @@ public partial class AnnotateView : UserControl
             if (s.Kind == "dots") poly.StrokeDashArray = new DoubleCollection { 4, 3 };
             if (s.Opacity is { } so) poly.Opacity = Math.Clamp(so, 0, 1);
             Overlay.Children.Add(poly);
+            Track(s, poly);
             if (s.Kind == "letter")
             {
                 if (s.Entry is { } en) Dot(en[0], en[1], 7 * px, AnnotateViewModel.EntryColor, px);
@@ -1641,6 +1711,7 @@ public partial class AnnotateView : UserControl
                     if (fillColor is { } tf) tp.Fill = new SolidColorBrush(tf);
                     if (_vm.StrokeOf(s) is { } ts) { tp.Stroke = new SolidColorBrush(ts); tp.StrokeThickness = _vm.StrokePxOf(s); }
                     Overlay.Children.Add(tp);
+                    Track(s, tp);
                 }
                 // the box of area type being written or picked (thin, like Illustrator's)
                 if (txt.Mode == "area" && (_vm.EditingText == s || _vm.Selection.Contains(s)))
@@ -1663,15 +1734,18 @@ public partial class AnnotateView : UserControl
                 if (_vm.FillOf(s) is { } fc) path.Fill = new SolidColorBrush(fc);
                 if (_vm.StrokeOf(s) is { } sc) { path.Stroke = new SolidColorBrush(sc); path.StrokeThickness = _vm.StrokePxOf(s); }
                 Overlay.Children.Add(path);
+                Track(s, path);
                 continue;
             }
             var c = _vm.ColorOf(s);
-            Overlay.Children.Add(new Shapes.Path
+            var ink = new Shapes.Path
             {
                 Data = StrokeGeometry.ForSegment(s),
                 Fill = new SolidColorBrush(Color.FromArgb((byte)(255 * Math.Clamp(s.Brush!.Opacity, 0.05, 1) * Math.Clamp(s.Opacity ?? 1, 0, 1)), c.R, c.G, c.B)),
                 IsHitTestVisible = false,
-            });
+            };
+            Overlay.Children.Add(ink);
+            Track(s, ink);
         }
         var accent = ThemeService.AccentColor;
         var ab = new SolidColorBrush(accent);
@@ -1751,9 +1825,14 @@ public partial class AnnotateView : UserControl
         if (_vm.IsSelectMode && _vm.HasSelection)
         {
             foreach (var s in _vm.Selection)
-                Overlay.Children.Add(new Shapes.Path { Data = AnnotateViewModel.ShapeOf(s), Stroke = ab, StrokeThickness = 1.2 * px, IsHitTestVisible = false });
+            {
+                var outline = new Shapes.Path { Data = AnnotateViewModel.ShapeOf(s), Stroke = ab, StrokeThickness = 1.2 * px, IsHitTestVisible = false };
+                Overlay.Children.Add(outline);
+                Track(s, outline);
+            }
             var b = _vm.SelectionBounds();
-            if (!b.IsEmpty && _vm.ShowTransform)
+            // while floating, the box follows on the live layer
+            if (!b.IsEmpty && _vm.ShowTransform && _vm.FloatingSet == null)
             {
                 var box = new Shapes.Rectangle { Width = b.Width, Height = b.Height, Stroke = ab, StrokeThickness = 1 * px, IsHitTestVisible = false };
                 Canvas.SetLeft(box, b.X); Canvas.SetTop(box, b.Y);
@@ -1816,6 +1895,13 @@ public partial class AnnotateView : UserControl
         _sweep = null;
         if (_vm?.Image == null) return;
         DrawTypeBox();
+        // drawings floating (moved, scaled, turned): their box goes with them
+        if (_vm.FloatingSet != null && _vm.IsSelectMode && _vm.SelectionBounds() is { IsEmpty: false } fb)
+        {
+            var fbox = new Shapes.Rectangle { Width = fb.Width, Height = fb.Height, Stroke = new SolidColorBrush(Accent), StrokeThickness = 1 / _zoom, IsHitTestVisible = false };
+            Canvas.SetLeft(fbox, fb.X); Canvas.SetTop(fbox, fb.Y);
+            Live.Children.Add(fbox);
+        }
         // a brush dragged over strokes: they show in the accent (they will take it)
         foreach (var t in _brushDropTargets)
             Live.Children.Add(new Shapes.Path

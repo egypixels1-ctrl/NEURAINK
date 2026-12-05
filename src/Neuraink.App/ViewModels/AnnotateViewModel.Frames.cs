@@ -263,6 +263,7 @@ public sealed partial class AnnotateViewModel
     public void AddFrame(string? side)
     {
         if (!HasFrames || Item == null) return;
+        using var batch = Batch();
         Checkpoint();
         side ??= "right";
         var cur = Frames[Math.Clamp(CurrentFrame, 0, Frames.Count - 1)];
@@ -438,24 +439,27 @@ public sealed partial class AnnotateViewModel
     {
         if (_frameDrag == null) return;
         d = new Vector(Math.Round(d.X), Math.Round(d.Y));
-        var m = new Matrix(1, 0, 0, 1, d.X, d.Y);
         bool pics = false;
         foreach (var fm in _frameDrag)
         {
             fm.Frame.X = fm.X + d.X;
             fm.Frame.Y = fm.Y + d.Y;
-            foreach (var (s, b) in fm.Segs) CopyTransformed(b, s, m);
             foreach (var (p, x, y) in fm.Pics) { p.Data.X = x + d.X; p.Data.Y = y + d.Y; pics = true; }
         }
+        // what is on them floats (the view moves it; it is written where it lands)
+        FloatingSet ??= _frameDrag.SelectMany(fm => fm.Segs.Select(x => x.Seg)).ToHashSet();
+        FloatMatrix = new Matrix(1, 0, 0, 1, d.X, d.Y);
         if (pics) NotifyReference();
         NotifyFrameFields();
         FramesRedraw?.Invoke();
-        Redraw?.Invoke();
+        Floated?.Invoke();
     }
 
     public void EndFrameMove()
     {
         if (_frameDrag == null) return;
+        if (FloatingSet != null) foreach (var fm in _frameDrag) foreach (var (s, b) in fm.Segs) CopyTransformed(b, s, FloatMatrix);
+        Land();
         _frameDrag = null;
         FramesChanged();
         Refresh();
@@ -466,14 +470,17 @@ public sealed partial class AnnotateViewModel
     {
         if (_frameDrag == null) return;
         FrameMoveTo(new Vector());
+        Land();
         _frameDrag = null;
         FramesRedraw?.Invoke();
+        Redraw?.Invoke();
     }
 
     /// <summary>The arrows with artboards picked (the Artboard tool, or one taken by its name): they move with what is on them.</summary>
     public void NudgeFrames(Vector d)
     {
         if (!HasFrames) return;
+        using var batch = Batch();
         BeginFrameMove(CurrentFrame, withContent: true);
         FrameMoveTo(d);
         EndFrameMove();
@@ -491,6 +498,7 @@ public sealed partial class AnnotateViewModel
     private void CopyFrames(List<int> indexes, Vector d, bool withContent)
     {
         if (indexes.Count == 0) return;
+        using var batch = Batch();
         Checkpoint();
         var mode = EditMode;
         var made = new List<BoardFrame>();
@@ -578,6 +586,7 @@ public sealed partial class AnnotateViewModel
     private void DeleteFrames(List<int> indexes, bool withContent)
     {
         if (!HasFrames || indexes.Count == 0) return;
+        using var batch = Batch();
         if (indexes.Count >= Frames.Count) { ShowToast(Loc.T("Artboards.LastOne")); return; }
         Checkpoint();
         var gone = indexes.Select(i => Frames[i]).ToList();
@@ -668,6 +677,7 @@ public sealed partial class AnnotateViewModel
     public void SendFramesToKnowledge()
     {
         if (!HasFrames || Item == null) return;
+        using var batch = Batch();
         var sent = new List<int>();
         foreach (var i in PickedFrames())
         {

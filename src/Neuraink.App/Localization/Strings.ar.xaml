@@ -661,4 +661,14 @@
     <sys:String x:Key="Lib.OpenAi">فتح ملف ‎.ai في Illustrator</sys:String>
     <sys:String x:Key="Lib.AiDrawnTip">كتابتك بالفرشاة فوقه محفوظة كملف Illustrator (‎.ai) — كليك يمين: فتحه</sys:String>
     <sys:String x:Key="Doc.Platforms">المنصات</sys:String>
+    <sys:String x:Key="Work.Saving">جاري الحفظ…</sys:String>
+    <sys:String x:Key="Work.Saved">تم الحفظ ✓ {0}</sys:String>
+    <sys:String x:Key="Work.Opening">جاري الفتح…</sys:String>
+    <sys:String x:Key="Work.Exporting">جاري التصدير…</sys:String>
+    <sys:String x:Key="Preset.Edit">تعديل المقاس…</sys:String>
+    <sys:String x:Key="Preset.Reset">رجوع للمقاس الأصلي</sys:String>
+    <sys:String x:Key="Preset.ToSaved">نسخ إلى Saved</sys:String>
+    <sys:String x:Key="Preset.More">المزيد</sys:String>
+    <sys:String x:Key="Preset.Ratio">النسبة</sys:String>
+    <sys:String x:Key="Preset.Changed">متعدّل — الأصلي: {0}</sys:String>
 </ResourceDictionary>

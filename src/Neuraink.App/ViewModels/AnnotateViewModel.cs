@@ -206,7 +206,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
     public ObservableCollection<ChipVm> Chips { get; } = [];
     /// <summary>The Letters list: one row per word (a letter alone, like «و», is a row of its own).</summary>
     public ObservableCollection<ChipWord> ChipWords { get; } = [];
-    public ObservableCollection<SegmentRow> Segments { get; } = [];
+    public RangeCollection<SegmentRow> Segments { get; } = [];
 
     [ObservableProperty] private BitmapSource? _image;
     [ObservableProperty] private BitmapSource? _original;
@@ -625,24 +625,46 @@ public sealed partial class AnnotateViewModel : ObservableObject
 
     public void Refresh()
     {
+        // several changes in one go (artboards copied, moved, deleted): the lists and the picture made once, at the end
+        if (_batch > 0) { _refreshPending = true; return; }
         foreach (var c in Chips)
         {
             c.IsActive = c.Chip.Index == Active;
             c.IsDone = IsDone(c.Chip.Index);
         }
-        Segments.Clear();
-        foreach (var s in Ann.Segments)
-            Segments.Add(new SegmentRow
+        Segments.ResetTo(Ann.Segments.Select(s =>
+            new SegmentRow
             {
                 Segment = s,
                 Brush = Frozen(ColorOf(s)),
                 Label = s.Kind is "exclude" or "ornament" ? Loc.T("Tool." + s.Kind)
                     : s.Kind == "diacritic" ? $"{s.Letter}  ·  {Loc.T("Tool.diacritic")}"
                     : $"{s.Letter}  ·  {Loc.T("Tool." + s.Kind)}" + (s.Kind == "letter" ? (s.Entry != null ? "  ↘" : "") + (s.Exit != null ? "  ↗" : "") : ""),
-            });
+            }));
         UpdateHint();
         try { RebuildLayers(); } catch { }
         Redraw?.Invoke();
+    }
+
+    private int _batch;
+    private bool _refreshPending;
+
+    /// <summary>Several changes made as one: the lists and the picture are made again once, when the last one ends.</summary>
+    internal IDisposable Batch()
+    {
+        _batch++;
+        return new BatchEnd(this);
+    }
+
+    private sealed class BatchEnd(AnnotateViewModel vm) : IDisposable
+    {
+        private bool _done;
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            if (--vm._batch == 0 && vm._refreshPending) { vm._refreshPending = false; vm.Refresh(); }
+        }
     }
 
     private void UpdateHint()

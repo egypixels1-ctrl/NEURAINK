@@ -244,10 +244,18 @@ public sealed class NewDocumentWindow : Window
             _tiles.Children.Add(new TextBlock { Text = Loc.T(_cat == "saved" ? "Doc.NoSaved" : "Doc.NoRecent"), Opacity = 0.7, Margin = new Thickness(4, 20, 4, 0), TextWrapping = TextWrapping.Wrap, MaxWidth = 420 });
             return;
         }
-        foreach (var p in list) _tiles.Children.Add(Tile(p));
+        // the ready sizes: as changed by hand (⋮ ▸ Edit size), else as they came
+        bool ready = _cat is not ("recent" or "saved");
+        foreach (var p in list)
+        {
+            if (!ready) { _tiles.Children.Add(Tile(p, null, null)); continue; }
+            var key = _cat == "platforms" ? $"platforms/{_main.Settings.DocPlatform}/{p.Name}" : $"{_cat}/{p.Name}";
+            var shown = _main.Settings.DocOverrides.TryGetValue(key, out var o) ? o : p;
+            _tiles.Children.Add(Tile(shown, p, key));
+        }
     }
 
-    private Border Tile(DocPreset p)
+    private Border Tile(DocPreset p, DocPreset? original, string? key)
     {
         // the page's shape, in proportion
         double ratio = p.Height <= 0 ? 1 : p.Width / p.Height;
@@ -260,8 +268,53 @@ public sealed class NewDocumentWindow : Window
         stack.Children.Add(new TextBlock { Text = p.Name, FontWeight = FontWeights.SemiBold, FontSize = 12.5, TextAlignment = TextAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
         stack.Children.Add(new TextBlock { Text = SizeText(p), FontSize = 11, Opacity = 0.7, TextAlignment = TextAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
         // its aspect, small
-        stack.Children.Add(new TextBlock { Text = p.Ratio ?? RatioOf(p.Width, p.Height), FontSize = 10, Opacity = 0.5, TextAlignment = TextAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
-        var tile = new Border { Width = 132, Height = 142, Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand, Child = stack, Tag = p };
+        stack.Children.Add(new TextBlock { Text = p.RatioText ?? p.Ratio ?? RatioOf(p.Width * PxPer(p.Unit), p.Height * PxPer(p.Unit)), FontSize = 10, Opacity = 0.5, TextAlignment = TextAlignment.Center, FlowDirection = FlowDirection.LeftToRight });
+        // ⋮ in its corner (shown with the mouse over it; always when it was changed by hand), and a dot when it was
+        bool changed = original != null && !ReferenceEquals(p, original);
+        var more = new Button
+        {
+            Content = Icon("\uE712", 12), Width = 24, Height = 24, Padding = new Thickness(0), MinWidth = 0, MinHeight = 0, Focusable = false, Cursor = Cursors.Hand,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -4, -4, 0),
+            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Opacity = changed ? 1 : 0, ToolTip = Loc.T("Preset.More"),
+        };
+        ((TextBlock)more.Content).RenderTransform = new RotateTransform(90, 6, 6);
+        var face = new Grid();
+        face.Children.Add(stack);
+        face.Children.Add(more);
+        if (changed && original != null)
+        {
+            var dot = new Border
+            {
+                Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 2, 0, 0),
+                ToolTip = Loc.F("Preset.Changed", SizeIn(original.Width * PxPer(original.Unit), original.Height * PxPer(original.Unit), _shownUnit)),
+            };
+            dot.SetResourceReference(Border.BackgroundProperty, "BrandBrush");
+            face.Children.Add(dot);
+        }
+        var tile = new Border { Width = 132, Height = 142, Margin = new Thickness(0, 0, 10, 10), CornerRadius = new CornerRadius(8), Padding = new Thickness(8), BorderThickness = new Thickness(1.5), Cursor = Cursors.Hand, Child = face, Tag = p };
+        // the mouse over it: it grows a little, softly, and its ⋮ shows
+        var grow = new ScaleTransform(1, 1);
+        tile.RenderTransform = grow;
+        tile.RenderTransformOrigin = new Point(0.5, 0.5);
+        void Grow(double to)
+        {
+            var a = new System.Windows.Media.Animation.DoubleAnimation(to, TimeSpan.FromMilliseconds(120)) { EasingFunction = new System.Windows.Media.Animation.QuadraticEase() };
+            grow.BeginAnimation(ScaleTransform.ScaleXProperty, a);
+            grow.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+        }
+        tile.MouseEnter += (_, _) =>
+        {
+            Grow(1.04);
+            more.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(1, TimeSpan.FromMilliseconds(120)));
+            if (tile != _picked) tile.SetResourceReference(Border.BorderBrushProperty, "BrandBrush");
+        };
+        tile.MouseLeave += (_, _) =>
+        {
+            Grow(1);
+            more.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(changed ? 1 : 0, TimeSpan.FromMilliseconds(120)));
+            if (tile != _picked) tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
+        };
+        more.Click += (_, e) => { e.Handled = true; PresetMenu(more, p, original, key); };
         tile.SetResourceReference(Border.BackgroundProperty, "CardBackgroundFillColorDefaultBrush");
         tile.SetResourceReference(Border.BorderBrushProperty, "CardStrokeColorDefaultBrush");
         tile.MouseLeftButtonDown += (_, e) =>
@@ -270,13 +323,50 @@ public sealed class NewDocumentWindow : Window
             Use(p, keepName: true);
             if (e.ClickCount >= 2) Create();
         };
-        if (_cat == "saved")
-        {
-            var del = new MenuItem { Header = Loc.T("Lib.Delete") };
-            del.Click += (_, _) => { _main.Settings.DocPresets.Remove(p); _main.SaveSettings(); FillTiles(); };
-            tile.ContextMenu = new ContextMenu { Items = { del } };
-        }
+        tile.MouseRightButtonUp += (_, e) => { e.Handled = true; PresetMenu(tile, p, original, key); };
         return tile;
+    }
+
+    /// <summary>
+    /// ⋮ (or a right click): a ready size — Edit size…, Back to its own size (when changed), Copy to Saved; a saved one — Edit,
+    /// Delete; a recent one — Remove from the list.
+    /// </summary>
+    private void PresetMenu(FrameworkElement at, DocPreset p, DocPreset? original, string? key)
+    {
+        var menu = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        MenuItem Item(string text, Action act) { var mi = new MenuItem { Header = text }; mi.Click += (_, _) => act(); return mi; }
+        switch (_cat)
+        {
+            case "recent":
+                menu.Items.Add(Item(Loc.T("Home.Forget"), () => { _main.Settings.RecentDocs.Remove(p); _main.SaveSettings(); FillTiles(); }));
+                break;
+            case "saved":
+                menu.Items.Add(Item(Loc.T("Preset.Edit"), () =>
+                {
+                    if (PresetEditWindow.Ask(this, p, _shownUnit) is not { } n) return;
+                    int i = _main.Settings.DocPresets.IndexOf(p);
+                    if (i >= 0) _main.Settings.DocPresets[i] = n;
+                    _main.SaveSettings();
+                    FillTiles();
+                }));
+                menu.Items.Add(Item(Loc.T("Lib.Delete"), () => { _main.Settings.DocPresets.Remove(p); _main.SaveSettings(); FillTiles(); }));
+                break;
+            default:
+                if (key == null) return;
+                menu.Items.Add(Item(Loc.T("Preset.Edit"), () =>
+                {
+                    if (PresetEditWindow.Ask(this, p, _shownUnit) is not { } n) return;
+                    n.Ratio = null;
+                    _main.Settings.DocOverrides[key] = n;
+                    _main.SaveSettings();
+                    FillTiles();
+                }));
+                if (_main.Settings.DocOverrides.ContainsKey(key))
+                    menu.Items.Add(Item(Loc.T("Preset.Reset"), () => { _main.Settings.DocOverrides.Remove(key); _main.SaveSettings(); FillTiles(); }));
+                menu.Items.Add(Item(Loc.T("Preset.ToSaved"), () => { _main.Settings.DocPresets.Insert(0, p.Copy()); _main.SaveSettings(); }));
+                break;
+        }
+        menu.IsOpen = true;
     }
 
     private void Pick(Border tile)

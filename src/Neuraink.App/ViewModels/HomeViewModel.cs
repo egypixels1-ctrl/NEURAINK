@@ -11,7 +11,10 @@ namespace Neuraink.App.ViewModels;
 /// <summary>A size of the Home screen's "Start a new file fast" (in pixels at 96 dpi, as the documents are written).</summary>
 public sealed record HomePreset(string TitleKey, string Glyph, int Width, int Height)
 {
-    public string Title => Loc.T(TitleKey);
+    /// <summary>A name given by hand (⋮ ▸ Edit size), and whether the size was changed.</summary>
+    public string? Custom { get; init; }
+    public bool Changed { get; init; }
+    public string Title => Custom ?? Loc.T(TitleKey);
     /// <summary>Its size in the unit chosen in File ▸ New Document (px, mm, cm, in, pt), and its aspect.</summary>
     public string SizeText => Views.NewDocumentWindow.SizeIn(Width, Height, HomeViewModel.Unit);
     public string RatioText => Views.NewDocumentWindow.RatioOf(Width, Height);
@@ -67,7 +70,27 @@ public sealed partial class HomeViewModel : ObservableObject
         return Path.Combine(SettingsStore.Folder, "Thumbs", $"{h:x8}.png");
     }
 
-    public IReadOnlyList<HomePreset> Presets => AllPresets;
+    /// <summary>The five sizes, as changed by hand (⋮ ▸ Edit size) or as they came.</summary>
+    public IReadOnlyList<HomePreset> Presets => AllPresets.Select(p =>
+        _main.Settings.DocOverrides.TryGetValue("home/" + p.TitleKey, out var o)
+            ? p with { Width = (int)Math.Round(o.Width * Views.NewDocumentWindow.PxPer(o.Unit)), Height = (int)Math.Round(o.Height * Views.NewDocumentWindow.PxPer(o.Unit)), Custom = o.Name, Changed = true }
+            : p).ToList();
+
+    /// <summary>⋮ ▸ Edit size of a size on Home.</summary>
+    public void EditPreset(HomePreset p)
+    {
+        var shown = new DocPreset { Name = p.Title, Width = p.Width, Height = p.Height, Unit = "px" };
+        if (Views.PresetEditWindow.Ask(null, shown, Unit) is not { } n) return;
+        _main.Settings.DocOverrides["home/" + p.TitleKey] = n;
+        _main.SaveSettings();
+        OnPropertyChanged(nameof(Presets));
+    }
+
+    /// <summary>⋮ ▸ Back to its own size.</summary>
+    public void ResetPreset(HomePreset p)
+    {
+        if (_main.Settings.DocOverrides.Remove("home/" + p.TitleKey)) { _main.SaveSettings(); OnPropertyChanged(nameof(Presets)); }
+    }
 
     public static IReadOnlyList<HomePreset> AllPresets { get; } =
     [

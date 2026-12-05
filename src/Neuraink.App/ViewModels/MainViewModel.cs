@@ -448,18 +448,27 @@ public sealed partial class MainViewModel : ObservableObject
     /// Opens a file: a NEURAINK document (.ai / .pdf it saved) becomes an artboard with everything live; a picture becomes a
     /// new artboard with it as reference; any other .ai is offered to its own program (Illustrator).
     /// </summary>
-    public void OpenDocument(string path)
+    public async void OpenDocument(string path)
     {
         if (!System.IO.File.Exists(path)) { Dialogs.Error(Loc.F("File.Missing", path)); return; }
         if (!Database.Exists) { Dialogs.Error(Loc.T("Db.NotSet")); return; }
         // a picture opens in the studio shown; a document of Design Mode opens there again
         if (PieceImporter.IsPicture(path)) { var st = Studio; Go(st); st.OpenPictureAsArtboard(path); return; }
-        if (DocumentFiles.ReadAi(path) is { } pkg)
+        // read in the background (the bar shows it), then opened
+        BeginWork(Loc.T("Work.Opening"));
+        ReportWork(0.15);
+        NeurainkPackage? pkg = null;
+        try { pkg = await Task.Run(() => DocumentFiles.ReadAi(path)); } catch { }
+        ReportWork(0.7);
+        if (pkg != null)
         {
             var to = pkg.Design ? Design : Annotate;
             Go(to);
-            if (to.OpenPackage(pkg, path)) return;
+            bool ok = to.OpenPackage(pkg, path);
+            EndWork(null);
+            if (ok) return;
         }
+        else EndWork(null);
         if (Dialogs.Confirm(Loc.F("File.NotNeuraink", System.IO.Path.GetFileName(path)))) Shell.Open(path);
     }
 
@@ -531,6 +540,40 @@ public sealed partial class MainViewModel : ObservableObject
     // ------------------------------------------------------------------ adding and removing pieces of the library
     /// <summary>A long job in progress (adding a folder …), shown at the bottom of the window.</summary>
     [ObservableProperty] private string _busyText = "";
+
+    // ---- saving, opening, exporting: a thin bar in the brand colour under the top bar, and how far it is (%)
+    [ObservableProperty] private bool _working;
+    [ObservableProperty] private double _workProgress;
+    [ObservableProperty] private string _workText = "";
+    private string _workTitle = "";
+    private int _workRun;
+
+    public string WorkLabel => WorkProgress >= 1 && _workTitle.Length == 0 ? WorkText : $"{WorkText} {WorkProgress * 100:0}%";
+    partial void OnWorkProgressChanged(double value) => OnPropertyChanged(nameof(WorkLabel));
+    partial void OnWorkTextChanged(string value) => OnPropertyChanged(nameof(WorkLabel));
+
+    /// <summary>A job begins (Saving… / Opening… / Exporting…): the bar shows from 0 %.</summary>
+    public void BeginWork(string text)
+    {
+        _workRun++;
+        _workTitle = text;
+        WorkText = text;
+        WorkProgress = 0;
+        Working = true;
+    }
+
+    public void ReportWork(double fraction) => WorkProgress = Math.Clamp(fraction, 0, 1);
+
+    /// <summary>The job done: the bar full, a word (Saved ✓) for a moment, then it goes.</summary>
+    public async void EndWork(string? done)
+    {
+        int run = _workRun;
+        _workTitle = "";
+        WorkText = done ?? "";
+        WorkProgress = 1;
+        await Task.Delay(done == null ? 250 : 1200);
+        if (run == _workRun) Working = false;
+    }
 
     /// <summary>The style folders of Library\ (diwani, thuluth …).</summary>
     public List<string> StyleFolders => Database.Exists ? Database.Styles() : [];

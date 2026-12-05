@@ -664,6 +664,8 @@ public partial class App : Application
                 {
                     vm.Settings.DocUnit = "cm";
                     vm.Settings.DocPlatform = "Instagram";
+                    // a size changed by hand (a platform changed it): its tile shows the dot and the new size
+                    vm.Settings.DocOverrides["platforms/Instagram/Story"] = new DocPreset { Name = "Story", Width = 1080, Height = 1350, Unit = "px" };
                     var w = new Views.NewDocumentWindow(vm) { Owner = window };
                     w.Show();
                     w.ShowTab("platforms");
@@ -783,6 +785,81 @@ public partial class App : Application
                     }, DispatcherPriority.ApplicationIdle);
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "perf":
+                // speed: a big document (6 artboards, 300 brush strokes) — a move of the mouse before (every drawing worked out and
+                // drawn again) and now (floating), artboards moved and copied, the lists made again, saved and read back
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Speed", 1000, 700, "white", 6);
+                    d.UseBrushCommand.Execute(null);
+                    var rnd = new Random(7);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    using (d.Batch())
+                    for (int f = 0; f < 6; f++)
+                    {
+                        var r = d.FrameRects()[f];
+                        d.CurrentFrame = f;
+                        for (int k = 0; k < 50; k++)
+                        {
+                            var p0 = new Point(r.X + 60 + rnd.NextDouble() * (r.Width - 200), r.Y + 60 + rnd.NextDouble() * (r.Height - 160));
+                            d.BeginStroke(p0, 1);
+                            for (int j = 1; j <= 40; j++) d.ExtendStroke(p0 + new Vector(j * 3, Math.Sin(j / 4.0) * 25), 0.5 + 0.5 * Math.Sin(j / 9.0), 0.5);
+                            d.EndStroke(false, 1);
+                        }
+                    }
+                    Perf($"perf: 300 strokes drawn in {sw.ElapsedMilliseconds} ms");
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        var view = FindView(window);
+                        if (view == null) return;
+                        double draw = view.MeasureDraw();
+                        // a move of the mouse with every drawing picked, before (worked out + drawn again) and now (floating)
+                        d.UseSelect();
+                        d.ClearSelection();
+                        d.Selection.AddRange(d.Ann.Segments);
+                        d.BeginTransform();
+                        var t = System.Diagnostics.Stopwatch.StartNew();
+                        for (int i = 1; i <= 10; i++) { d.ApplyTransformNow(new Matrix(1, 0, 0, 1, i, i)); view.MeasureDraw(); }
+                        double before = t.Elapsed.TotalMilliseconds / 10;
+                        t.Restart();
+                        for (int i = 1; i <= 10; i++) { d.ApplyTransform(new Matrix(1, 0, 0, 1, i, i)); }
+                        double now = t.Elapsed.TotalMilliseconds / 10;
+                        d.ApplyTransform(Matrix.Identity);
+                        d.EndTransform();
+                        Perf($"perf: one mouse move, all 300 picked — before {before:0.0} ms, now {now:0.00} ms; a whole drawing {draw:0.0} ms");
+                        Check(now < before, "perf: floating is not faster than working everything out");
+                        // all the artboards moved together (with what is on them), then three copied
+                        d.ClearSelection();
+                        d.PickAllFrames();
+                        t.Restart();
+                        d.BeginFrameMove(0, withContent: true);
+                        for (int i = 1; i <= 10; i++) d.FrameMoveTo(new Vector(i * 3, 0));
+                        d.EndFrameMove();
+                        Perf($"perf: 6 artboards moved by 10 mouse moves in {t.ElapsedMilliseconds} ms");
+                        d.CurrentFrame = 0;
+                        d.PickOnlyCurrentFrame();
+                        d.PickFrame(1, true, false);
+                        d.PickFrame(2, true, false);
+                        t.Restart();
+                        d.CopyFrame(0, new Vector(0, 900), withContent: true);
+                        Perf($"perf: 3 artboards with 150 strokes copied in {t.ElapsedMilliseconds} ms");
+                        t.Restart();
+                        d.Refresh();
+                        Perf($"perf: lists made again (layers, drawings) in {t.ElapsedMilliseconds} ms");
+                        var path = Path.Combine(Path.GetTempPath(), "neuraink-speed.ai");
+                        t.Restart();
+                        d.WriteDocument(path);
+                        Perf($"perf: saved in {t.ElapsedMilliseconds} ms ({new FileInfo(path).Length / 1024} KB)");
+                        t.Restart();
+                        var back = DocumentFiles.ReadAi(path);
+                        Perf($"perf: read back in {t.ElapsedMilliseconds} ms");
+                        Check(back?.Annotation?.Segments.Count == d.Ann.Segments.Count, "perf: the big document did not come back whole");
+                        view.FitNow();
+                    }, DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
             case "send-to-ks":
                 // Send to Knowledge Studio: a copy of an artboard opens there with everything on it; the artboard stays
                 Dispatcher.BeginInvoke(() =>
@@ -880,6 +957,17 @@ public partial class App : Application
     }
 
     /// <summary>A check of the screenshot test: written to error.log (printed by the build) when it fails.</summary>
+    /// <summary>A measure written to the log (the build shows it).</summary>
+    private static void Perf(string what)
+    {
+        try
+        {
+            Directory.CreateDirectory(SettingsStore.Folder);
+            File.AppendAllText(Path.Combine(SettingsStore.Folder, "error.log"), $"[{DateTime.Now:u}] PERF {what}\n");
+        }
+        catch { }
+    }
+
     private static void Check(bool ok, string what)
     {
         if (ok) return;

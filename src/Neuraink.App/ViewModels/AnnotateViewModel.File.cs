@@ -100,6 +100,42 @@ public sealed partial class AnnotateViewModel
         catch (Exception ex) { Dialogs.Error(ex.Message); return false; }
     }
 
+    /// <summary>
+    /// The document written in the background (Ctrl+S, Save As): what it holds is gathered here, then written while the work
+    /// goes on; the bar under the top bar shows how far it is. Its pictures for Home are made after, when nothing else runs.
+    /// </summary>
+    public async Task<bool> WriteDocumentAsync(string path)
+    {
+        if (Item == null || Image == null) return false;
+        _main.BeginWork(Loc.T("Work.Saving"));
+        try
+        {
+            var shapes = DocumentFiles.Frozen(ShownShapes());
+            var pics = ShownPictures();
+            // the document as it is now (the work may go on while it is written)
+            var pkg = System.Text.Json.JsonSerializer.Deserialize<NeurainkPackage>(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(Package()))!;
+            var page = PageColor();
+            var frames = IsDesign ? FrameRects() : null;
+            int w = Image.PixelWidth, h = Image.PixelHeight;
+            _main.ReportWork(0.08);
+            var progress = new Progress<double>(v => _main.ReportWork(0.08 + 0.9 * v));
+            await Task.Run(() => DocumentFiles.SaveAi(path, shapes, pics, w, h, pkg, page, frames, progress));
+            if (CurrentTab != null) CurrentTab.DocumentPath = path;
+            if (IsDesign && _board != null && _board.DocumentPath != path) { _board.DocumentPath = path; SaveBoard(now: true); }
+            _main.RememberFile(path, IsDesign ? "design" : "knowledge");
+            _main.EndWork(Loc.F("Work.Saved", Path.GetFileName(path)));
+            // the pictures for Home, when nothing else is running
+            Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _main.EndWork(null);
+            Dialogs.Error(ex.Message);
+            return false;
+        }
+    }
+
     /// <summary>Design Mode: the pictures placed on the artboard are part of the work (under the drawings, in a PNG).</summary>
     private List<DocumentFiles.Placed> PlacedPictures() => IsDesign
         ? Pictures.Where(p => p.Image != null && !p.Data.Hidden && !IsLayerHidden(p.Data.Layer)).Select(p => new DocumentFiles.Placed(p.Image!, p.Rect, PictureOpacityOf(p))).ToList()
@@ -179,7 +215,7 @@ public sealed partial class AnnotateViewModel
     public void SaveDocumentAs()
     {
         if (Item == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
-        if (IsDesign) { SaveDesign(askPath: true); return; }
+        if (IsDesign) { SaveDesignAsync(askPath: true); return; }
         var d = new Microsoft.Win32.SaveFileDialog
         {
             Filter = "Adobe Illustrator (*.ai)|*.ai", FileName = DocumentName() + ".ai", DefaultExt = ".ai",
@@ -187,15 +223,15 @@ public sealed partial class AnnotateViewModel
         };
         if (d.ShowDialog(Application.Current?.MainWindow) != true) return;
         if (!SaveInPlace()) return;
-        WriteDocument(d.FileName);
+        _ = WriteDocumentAsync(d.FileName);
     }
 
     /// <summary>File ▸ Save: the work saved; a tab that came from (or went to) a .ai document writes it again.</summary>
     public void SaveDocument()
     {
-        if (IsDesign) { SaveDesign(askPath: false); return; }
+        if (IsDesign) { SaveDesignAsync(askPath: false); return; }
         if (!SaveInPlace()) return;
-        if (CurrentTab?.DocumentPath is { } path) WriteDocument(path);
+        if (CurrentTab?.DocumentPath is { } path) _ = WriteDocumentAsync(path);
     }
 
     /// <summary>File ▸ PNG size (×1, ×2, ×4) of File ▸ Export.</summary>
@@ -209,7 +245,7 @@ public sealed partial class AnnotateViewModel
     /// File ▸ Export (Ctrl+E): Windows' save window on the Desktop, named after the text; the format is picked in its "Save as
     /// type" list (PNG, SVG, PDF — the last one used comes first). A PNG has the size of File ▸ PNG size, transparent.
     /// </summary>
-    public void Export(string? format = null)
+    public async void Export(string? format = null)
     {
         if (Item == null || Image == null) { ShowToast(Loc.T("File.NothingOpen")); return; }
         var picked = PickedShapes();
@@ -235,25 +271,50 @@ public sealed partial class AnnotateViewModel
             switch (fmt)
             {
                 case "png":
+                {
                     // PNG Options (like Illustrator's): resolution, smoothing, what is written, the background (white unless chosen)
                     var all = ShownShapes();
                     var placed = PlacedPictures();
                     if (AskPngOptions(all, picked) is not { } o) return;
                     _main.SaveSettings();
+                    _main.BeginWork(Loc.T("Work.Exporting"));
+                    int k = 0;
                     foreach (var (box, suffix) in o.Boxes)
                     {
-                        // several artboards: a file each, named after its artboard
+                        // several artboards: a file each, named after its artboard (the bar shows how many are done)
                         var one = suffix == null ? file : Path.Combine(Path.GetDirectoryName(file) ?? "", $"{Path.GetFileNameWithoutExtension(file)} - {string.Join("_", suffix.Split(Path.GetInvalidFileNameChars()))}.png");
-                        DocumentFiles.SavePng(one, o.PickedOnly ? picked : all, box, o.Scale, o.Background, o.Smooth, o.Interlaced, o.Ppi, o.PickedOnly ? null : placed);
+                        var bmp = DocumentFiles.RenderPng(o.PickedOnly ? picked : all, box, o.Scale, o.Background, o.Smooth, o.Ppi, o.PickedOnly ? null : placed);
+                        bool lace = o.Interlaced;
+                        await Task.Run(() =>
+                        {
+                            var enc = new PngBitmapEncoder { Interlace = lace ? PngInterlaceOption.On : PngInterlaceOption.Off };
+                            enc.Frames.Add(BitmapFrame.Create(bmp));
+                            using var fs = File.Create(one);
+                            enc.Save(fs);
+                        });
+                        _main.ReportWork(++k / (double)o.Boxes.Count);
                     }
                     break;
+                }
                 case "svg": DocumentFiles.SaveSvg(file, shapes, Image.PixelWidth, Image.PixelHeight, HasFrames ? CurrentFrameRect : null); break;
-                // a PDF: a page for each artboard
-                default: DocumentFiles.SaveAi(file, shapes, IsDesign && picked.Count == 0 ? ShownPictures() : [], Image.PixelWidth, Image.PixelHeight, null, IsDesign ? PageColor() : null, HasFrames ? FrameRects() : null); break;
+                // a PDF: a page for each artboard (several picked: those), written in the background
+                default:
+                {
+                    _main.BeginWork(Loc.T("Work.Exporting"));
+                    var frozen = DocumentFiles.Frozen(shapes);
+                    var pics = IsDesign && picked.Count == 0 ? ShownPictures() : new List<DocumentFiles.Picture>();
+                    var page = IsDesign ? PageColor() : null;
+                    var pages = HasFrames ? (PickedFrameCount > 1 ? PickedFrames().Select(i => FrameRects()[i]).ToList() : FrameRects()) : null;
+                    int w = Image.PixelWidth, h = Image.PixelHeight;
+                    var progress = new Progress<double>(v => _main.ReportWork(v));
+                    await Task.Run(() => DocumentFiles.SaveAi(file, frozen, pics, w, h, null, page, pages, progress));
+                    break;
+                }
             }
+            _main.EndWork(fmt == "svg" ? null : Loc.F("Work.Saved", Path.GetFileName(file)));
             ShowToast(Loc.F("File.Saved", Path.GetFileName(file)));
         }
-        catch (Exception ex) { Dialogs.Error(ex.Message); }
+        catch (Exception ex) { _main.EndWork(null); Dialogs.Error(ex.Message); }
     }
 
     /// <summary>A NEURAINK document opened: it becomes an artboard (drawings, brushes, tarteesh, letters, pictures) in a new tab.</summary>
@@ -290,7 +351,7 @@ public sealed partial class AnnotateViewModel
         if (CurrentTab != null) CurrentTab.DocumentPath = path;
         // Design Mode: where the work was when it was saved (the artboard, the zoom and place, the layer, the tool)
         if (IsDesign && pkg.View is { } v && Item?.Id == item.Id) RestoreView(v);
-        WriteThumb(path);
+        Application.Current?.Dispatcher.BeginInvoke(() => WriteThumb(path), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         _main.RememberFile(path, IsDesign ? "design" : "knowledge");
         return true;
     }
@@ -358,6 +419,31 @@ public sealed partial class AnnotateViewModel
     /// Design Mode Ctrl+S: the document written to its .ai (where the user chose; asked the first time, or with Save As).
     /// False when the save window was cancelled.
     /// </summary>
+    /// <summary>Ctrl+S / Save As in Design Mode: asked where (the first time), then written in the background.</summary>
+    public async void SaveDesignAsync(bool askPath)
+    {
+        if (Item == null) return;
+        Persist();
+        if (DesignPath(askPath) is not { } path) return;
+        var tab = CurrentTab;
+        if (await WriteDocumentAsync(path) && tab != null) tab.IsDirty = false;
+    }
+
+    /// <summary>Where a Design Mode document is written: its own file, or one chosen (the first time, or Save As).</summary>
+    private string? DesignPath(bool askPath)
+    {
+        var path = askPath ? null : CurrentTab?.DocumentPath ?? _board?.DocumentPath;
+        if (path != null) return path;
+        var d = new Microsoft.Win32.SaveFileDialog
+        {
+            Filter = "Adobe Illustrator (*.ai)|*.ai", FileName = DocumentName() + ".ai", DefaultExt = ".ai",
+            InitialDirectory = CurrentTab?.DocumentPath is { } dp ? Path.GetDirectoryName(dp)
+                : _main.Settings.RecentFiles.FirstOrDefault() is { } last && Path.GetDirectoryName(last) is { } dir && Directory.Exists(dir) ? dir
+                : Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+        };
+        return d.ShowDialog(Application.Current?.MainWindow) == true ? d.FileName : null;
+    }
+
     public bool SaveDesign(bool askPath)
     {
         if (Item == null) return true;

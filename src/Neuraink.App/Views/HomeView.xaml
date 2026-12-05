@@ -23,6 +23,9 @@
         </Style>
         <Style x:Key="Tile" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
+            <!-- the mouse over it: it grows a little, softly -->
+            <Setter Property="RenderTransformOrigin" Value="0.5,0.5" />
+            <Setter Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX="1" ScaleY="1" /></Setter.Value></Setter>
             <!-- the theme's own text colour (light on the dark themes, dark on the light ones) -->
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
             <Setter Property="Focusable" Value="False" />
@@ -38,6 +41,24 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <EventTrigger RoutedEvent="MouseEnter">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.04" Duration="0:0:0.12" />
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.04" Duration="0:0:0.12" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+                <EventTrigger RoutedEvent="MouseLeave">
+                    <BeginStoryboard>
+                        <Storyboard>
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.12" />
+                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.12" />
+                        </Storyboard>
+                    </BeginStoryboard>
+                </EventTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="ViewToggle" TargetType="Button">
             <Setter Property="Cursor" Value="Hand" />
@@ -99,19 +120,34 @@
                 <Border Style="{StaticResource Card}" Padding="20,18" Margin="0,0,0,28">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource Home.Fast}" FontSize="16" HorizontalAlignment="Center" Margin="0,0,0,16" />
-                        <ItemsControl ItemsSource="{Binding Presets, Mode=OneTime}" HorizontalAlignment="Center">
+                        <ItemsControl ItemsSource="{Binding Presets}" HorizontalAlignment="Center">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel HorizontalAlignment="Center" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Style="{StaticResource Tile}" Width="148" Margin="4"
+                                    <Button x:Name="PresetTile" Style="{StaticResource Tile}" Width="148" Margin="4"
                                             Command="{Binding DataContext.NewFromCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                        <Grid>
+                                        <!-- ⋮: Edit size, Back to its own size (shown with the mouse over it; always when changed) -->
+                                        <Button x:Name="PresetMore" HorizontalAlignment="Right" VerticalAlignment="Top" Width="24" Height="24" Padding="0" Margin="0,-6,-6,0" Cursor="Hand"
+                                                Background="Transparent" BorderThickness="0" Click="OnPresetMore" Tag="{Binding}" Opacity="0" ToolTip="{DynamicResource Preset.More}">
+                                            <TextBlock Style="{StaticResource Icon}" Text="&#xE712;" FontSize="12" Foreground="{DynamicResource TextFillColorPrimaryBrush}">
+                                                <TextBlock.LayoutTransform><RotateTransform Angle="90" /></TextBlock.LayoutTransform>
+                                            </TextBlock>
+                                        </Button>
+                                        <Border Width="7" Height="7" CornerRadius="3.5" HorizontalAlignment="Left" VerticalAlignment="Top" Background="{DynamicResource BrandBrush}"
+                                                Visibility="{Binding Changed, Converter={StaticResource BoolToVis}}" />
                                         <StackPanel>
                                             <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" FontSize="46" HorizontalAlignment="Center" Margin="0,4,0,12" Opacity="0.9" />
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding SizeText}" Style="{StaticResource Muted}" HorizontalAlignment="Center" FlowDirection="LeftToRight" />
                                             <TextBlock Text="{Binding RatioText}" FontSize="10.5" Opacity="0.5" HorizontalAlignment="Center" FlowDirection="LeftToRight" />
                                         </StackPanel>
+                                        </Grid>
                                     </Button>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="PresetTile" Property="IsMouseOver" Value="True"><Setter TargetName="PresetMore" Property="Opacity" Value="1" /></Trigger>
+                                        <DataTrigger Binding="{Binding Changed}" Value="True"><Setter TargetName="PresetMore" Property="Opacity" Value="1" /></DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
