@@ -71,11 +71,11 @@ public sealed partial class HomeViewModel : ObservableObject
 
     public static IReadOnlyList<HomePreset> AllPresets { get; } =
     [
-        new("Home.A4", "", 794, 1123, "210 × 297 mm"),
-        new("Home.Card", "", 321, 208, "85 × 55 mm"),
-        new("Home.Panel", "", 1890, 2646, "50 × 70 cm"),
-        new("Home.Square", "", 1080, 1080, "1080 × 1080 px"),
-        new("Home.FullHd", "", 1920, 1080, "1920 × 1080 px"),
+        new("Home.A4", "", 794, 1123),
+        new("Home.Card", "", 321, 208),
+        new("Home.Panel", "", 1890, 2646),
+        new("Home.Square", "", 1080, 1080),
+        new("Home.FullHd", "", 1920, 1080),
     ];
 
     public ObservableCollection<HomeWork> Works { get; } = [];
