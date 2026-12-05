@@ -821,12 +821,12 @@ public partial class App : Application
                         d.Selection.AddRange(d.Ann.Segments);
                         d.BeginTransform();
                         var t = System.Diagnostics.Stopwatch.StartNew();
-                        for (int i = 1; i <= 10; i++) { d.ApplyTransformNow(new Matrix(1, 0, 0, 1, i, i)); view.MeasureDraw(); }
+                        for (int i = 1; i <= 10; i++) { d.ApplyTransformNow(new System.Windows.Media.Matrix(1, 0, 0, 1, i, i)); view.MeasureDraw(); }
                         double before = t.Elapsed.TotalMilliseconds / 10;
                         t.Restart();
-                        for (int i = 1; i <= 10; i++) { d.ApplyTransform(new Matrix(1, 0, 0, 1, i, i)); }
+                        for (int i = 1; i <= 10; i++) { d.ApplyTransform(new System.Windows.Media.Matrix(1, 0, 0, 1, i, i)); }
                         double now = t.Elapsed.TotalMilliseconds / 10;
-                        d.ApplyTransform(Matrix.Identity);
+                        d.ApplyTransform(System.Windows.Media.Matrix.Identity);
                         d.EndTransform();
                         Perf($"perf: one mouse move, all 300 picked — before {before:0.0} ms, now {now:0.00} ms; a whole drawing {draw:0.0} ms");
                         Check(now < before, "perf: floating is not faster than working everything out");
