@@ -458,7 +458,17 @@ public sealed partial class MainViewModel : ObservableObject
         BeginWork(Loc.T("Work.Opening"));
         ReportWork(0.15);
         NeurainkPackage? pkg = null;
-        try { pkg = await Task.Run(() => DocumentFiles.ReadAi(path)); } catch { }
+        try
+        {
+            pkg = await Task.Run(() =>
+            {
+                var p = DocumentFiles.ReadAi(path);
+                // its strokes' shapes made ahead on every core (the first drawing then only takes them)
+                if (p?.Annotation?.Segments is { Count: > 20 } segs) try { Services.StrokeGeometry.Warm(segs); } catch { }
+                return p;
+            });
+        }
+        catch { }
         ReportWork(0.7);
         if (pkg != null)
         {

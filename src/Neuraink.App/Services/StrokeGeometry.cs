@@ -490,6 +490,8 @@ public static class StrokeGeometry
     {
         var key = KeyOf(s);
         if (Cache.TryGetValue(s, out var hit) && hit.Key == key) return hit.Geometry;
+        // made ahead while the file was read (the same stroke, another copy of it)
+        if (Warmed.TryRemove(key, out var warm)) { Cache.AddOrUpdate(s, new Cached(key, warm)); return warm; }
         Geometry g;
         if (s.Filled && s.Fit is { Count: > 0 } sf) g = ClosedShape(sf);
         else if (s.Fit is { Count: > 0 } f)
@@ -542,6 +544,32 @@ public static class StrokeGeometry
         public Rect? Box;
         /// <summary>Its filled outline (for saving, exporting and the pictures for Home): the slowest thing to work out, kept.</summary>
         public Geometry? Outline;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Geometry> Warmed = new();
+
+    /// <summary>
+    /// Opening a file: the shapes of its strokes made ahead, on every core, while it is read (its first drawing then only
+    /// takes them). Any thread.
+    /// </summary>
+    public static void Warm(IEnumerable<Segment> strokes)
+    {
+        Warmed.Clear();
+        var list = strokes.Where(s => s.Kind is "stroke" or "diacritic" or "ornament" && s.Brush != null && s.Stroke is { Count: > 0 }).ToList();
+        Parallel.ForEach(list, s =>
+        {
+            try
+            {
+                var key = KeyOf(s);
+                Geometry g;
+                if (s.Filled && s.Fit is { Count: > 0 } sf) g = ClosedShape(sf);
+                else if (s.Fit is { Count: > 0 } f)
+                    g = s.Taper is { Length: > 0 } t ? BuildTapered(SampleFit(f), s.Brush!, t) : Build(SampleFit(f), s.Brush!, 0);
+                else g = Build(s.Stroke!, s.Brush!, s.Fidelity);
+                if (g.IsFrozen) Warmed[key] = g;
+            }
+            catch { }
+        });
     }
 
     /// <summary>
