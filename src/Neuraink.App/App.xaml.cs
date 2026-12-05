@@ -797,6 +797,7 @@ public partial class App : Application
                     d.SendFramesToKnowledge();
                     Check(d.Frames.Count == frames, "send-to-ks: the artboard did not stay in Design Mode");
                     Check(vm.CurrentPage == vm.Annotate && vm.Annotate.Item?.IsArtboard == true && vm.Annotate.Ann.Segments.Count == 1, "send-to-ks: Knowledge Studio did not open the artboard with its shape");
+                    Check(vm.Annotate.Ann.Segments.FirstOrDefault()?.Fill == "#000000", "send-to-ks: the shape did not keep its black");
                 }, DispatcherPriority.ContextIdle);
                 break;
             case "png-options":

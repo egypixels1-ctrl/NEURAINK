@@ -683,6 +683,8 @@ public sealed partial class AnnotateViewModel
             copy.Id = item.Id;
             copy.Text = f.Name;
             copy.Segments = segs.Select(s => { var c = Clone(s); CopyTransformed(Clone(s), c, m); return c; }).ToList();
+            // a shape keeps its own colour there (Design Mode's black is "no colour given")
+            foreach (var c in copy.Segments) if (c.Shape != null && c.Fill == null) c.Fill = "#000000";
             var used = copy.Segments.Select(x => x.Layer).Concat(b.Pictures.Select(p => p.Layer)).ToHashSet();
             copy.Layers = copy.Layers.Where(l => used.Contains(l.Id)).ToList();
             _main.Annotations.Save(copy);
