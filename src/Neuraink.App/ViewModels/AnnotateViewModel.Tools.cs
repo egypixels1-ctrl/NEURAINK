@@ -32,7 +32,7 @@ public sealed partial class AnnotateViewModel
         NotifyTextBar();
         OnPropertyChanged(nameof(IsSelectMode)); OnPropertyChanged(nameof(IsCurvatureMode));
         OnPropertyChanged(nameof(IsDrawPen)); OnPropertyChanged(nameof(IsDrawBrush));
-        OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode));
+        OnPropertyChanged(nameof(IsScissorsMode)); OnPropertyChanged(nameof(IsKnifeMode)); OnPropertyChanged(nameof(IsEyedropperMode));
         OnPropertyChanged(nameof(IsShapeMode));
         if (value != "select" && FrameFocus) FrameFocus = false;
         OnPropertyChanged(nameof(IsArtboardMode)); OnPropertyChanged(nameof(ShowFrameBar)); OnPropertyChanged(nameof(FrameEditing)); OnPropertyChanged(nameof(ShowColorBar));
@@ -46,11 +46,12 @@ public sealed partial class AnnotateViewModel
             if (keep.Count > 0) { CutTargets.Clear(); CutTargets.AddRange(keep); }
         }
         else CutTargets.Clear();
-        if (value != "select") PictureSelection.Clear();
+        // the Eyedropper gives to what is picked: the picking stays
+        if (value is not ("select" or "eyedropper")) PictureSelection.Clear();
         CurvDraft.Clear();
         CurvPoint = -1;
         if (value != "") Drawing.Clear();
-        if (value != "select") Selection.Clear();
+        if (value is not ("select" or "eyedropper")) Selection.Clear();
         Redraw?.Invoke();
     }
 

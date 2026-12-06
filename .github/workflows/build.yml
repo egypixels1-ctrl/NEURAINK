@@ -100,6 +100,8 @@ jobs:
           Run 'English' 'Dark'  'home-charcoal'  '20d-home-charcoal'
           Run 'English' 'Dark'  'home-light'     '20e-home-light'
           Run 'English' 'Dark'  'send-to-ks'     '23-send-to-ks'
+          Run 'English' 'Dark'  'eyedropper'     '26-eyedropper'
+          Run 'Arabic'  'Light' 'eyedropper'     '26b-eyedropper-ar'
           Run 'English' 'Dark'  'perf'           '25-perf' 40
           Run 'English' 'Dark'  'new-document-platforms' '24-new-doc-platforms'
           Run 'Arabic'  'Dark'  'new-document'   '14b-new-document-ar'

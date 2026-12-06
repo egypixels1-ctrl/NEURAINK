@@ -671,4 +671,22 @@
     <sys:String x:Key="Preset.More">المزيد</sys:String>
     <sys:String x:Key="Preset.Ratio">النسبة</sys:String>
     <sys:String x:Key="Preset.Changed">متعدّل — الأصلي: {0}</sys:String>
+    <sys:String x:Key="Tool.Eyedropper">القطّارة (I): اضغط على رسمة تاخد شكلها (للمحدد) · Shift+ضغطة: اللون الظاهر · دبل كليك: الخيارات</sys:String>
+    <sys:String x:Key="ToolName.eyedropper">القطّارة</sys:String>
+    <sys:String x:Key="Drop.Title">خيارات القطّارة</sys:String>
+    <sys:String x:Key="Drop.Sample">عيّنة الصورة:</sys:String>
+    <sys:String x:Key="Drop.Point">نقطة واحدة</sys:String>
+    <sys:String x:Key="Drop.Avg3">متوسط 3 × 3</sys:String>
+    <sys:String x:Key="Drop.Avg5">متوسط 5 × 5</sys:String>
+    <sys:String x:Key="Drop.Picks">القطّارة تاخد:</sys:String>
+    <sys:String x:Key="Drop.Applies">القطّارة تطبّق:</sys:String>
+    <sys:String x:Key="Drop.Appearance">المظهر</sys:String>
+    <sys:String x:Key="Drop.Transparency">الشفافية</sys:String>
+    <sys:String x:Key="Drop.Fill">الملء</sys:String>
+    <sys:String x:Key="Drop.Stroke">الحد</sys:String>
+    <sys:String x:Key="Drop.Color">اللون</sys:String>
+    <sys:String x:Key="Drop.Weight">السُمك</sys:String>
+    <sys:String x:Key="Drop.Brush">الفرشاة (السن)</sys:String>
+    <sys:String x:Key="Drop.Character">تنسيق الحروف</sys:String>
+    <sys:String x:Key="Drop.Paragraph">تنسيق الفقرة</sys:String>
 </ResourceDictionary>

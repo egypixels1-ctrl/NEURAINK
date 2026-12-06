@@ -98,6 +98,12 @@ public partial class AnnotateView
 
     private void DrawFrames()
     {
+        var pt = System.Diagnostics.Stopwatch.StartNew();
+        try { DrawFramesNow(); } finally { PerfLog.Took("artboard frames", pt.Elapsed.TotalMilliseconds); }
+    }
+
+    private void DrawFramesNow()
+    {
         Boards.Children.Clear();
         FrameLabels.Children.Clear();
         if (_vm == null || !_vm.HasFrames) return;

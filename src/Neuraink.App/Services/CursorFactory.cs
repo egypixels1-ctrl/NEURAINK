@@ -19,6 +19,19 @@ public static class CursorFactory
     public static Cursor CurvaturePlus => _curvPlus ??= Make(dc => CurvGlyph(dc, "+"), 3, 3) ?? Cursors.Pen;
     public static Cursor CurvatureClose => _curvClose ??= Make(dc => CurvGlyph(dc, "o"), 3, 3) ?? Cursors.Pen;
     public static Cursor CopyArrow => _copy ??= Make(CopyGlyph, 1, 1) ?? Cursors.Arrow;
+    private static Cursor? _dropper;
+    /// <summary>The Eyedropper: its tip on the hot spot (bottom left).</summary>
+    public static Cursor Eyedropper => _dropper ??= Make(DropperGlyph, 2, 29) ?? Cursors.Cross;
+
+    /// <summary>The eyedropper's shape (a glass tube with its bulb), its tip at (2, 29) of a 32 × 32 picture.</summary>
+    public const string DropperPath = "M2,29 L3.5,24.5 L15.5,12.5 L19.5,16.5 L7.5,28.5 Z M14,11 L21,18 M17.5,11 L23,5.5 C25,3.5 28.5,7 26.5,9 L21,14.5 Z";
+
+    private static void DropperGlyph(DrawingContext dc)
+    {
+        var g = Geometry.Parse(DropperPath);
+        dc.DrawGeometry(null, new Pen(Brushes.White, 3.2) { LineJoin = PenLineJoin.Round }, g);
+        dc.DrawGeometry(Brushes.Black, new Pen(Brushes.Black, 1.3) { LineJoin = PenLineJoin.Round }, g);
+    }
 
     private static readonly Pen Halo = Frozen(new Pen(Brushes.White, 3) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });
     private static readonly Pen Ink = Frozen(new Pen(Brushes.Black, 1.4) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round });

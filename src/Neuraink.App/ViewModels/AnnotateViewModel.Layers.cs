@@ -132,6 +132,12 @@ public sealed partial class AnnotateViewModel
     /// <summary>The rows of the panel built again (after any change of the drawings or the layers).</summary>
     public void RebuildLayers()
     {
+        var pt = System.Diagnostics.Stopwatch.StartNew();
+        try { RebuildLayersNow(); } finally { PerfLog.Took("layers", pt.Elapsed.TotalMilliseconds); }
+    }
+
+    private void RebuildLayersNow()
+    {
         var rows = new List<LayerRow>();
         if (Item == null) { LayerRows.ResetTo(rows); LayersCount = ""; return; }
         var layers = EnsureLayers();

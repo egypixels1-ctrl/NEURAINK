@@ -179,6 +179,7 @@ public partial class AnnotateView : UserControl
     /// <summary>The tab in front shows as it was left (zoom, scroll), or fitted when it is new.</summary>
     private void ShowTabView()
     {
+        PerfLog.Mark("view shown");
         if (_vm?.CurrentTab is not { Zoom: > 0 } t || _vm.Image is not { } img) { Fit(); return; }
         UpdateWorld();
         var box = FitBox();
@@ -507,6 +508,7 @@ public partial class AnnotateView : UserControl
         if (_vm.IsDrawPen || _vm.IsCurvatureMode) p = _vm.Snap(p, 6 / _zoom);   // pen anchors and Curvature points snap to the guides
         if (_vm.Tool is "entry" or "exit") { _vm.Click(p, 10 / _zoom); return; }
         if (_vm.IsSelectMode) { SelectDown(p, e); return; }
+        if (EyedropperDown(p, e)) return;
         if (_vm.IsScissorsMode) { _vm.CutAt(p, 6 / _zoom); e.Handled = true; return; }
         if (_vm.IsKnifeMode) { _knife = [p]; Overlay.CaptureMouse(); e.Handled = true; return; }
         if (_vm.IsCurvatureMode) { CurvatureDown(p, e); return; }
@@ -578,6 +580,8 @@ public partial class AnnotateView : UserControl
         if (TypeMove(e.GetPosition(Overlay))) return;
         if (_vm.IsShapeMode) { DrawLive(); return; }
         if (_vm.IsSelectMode) { SelectMove(p, e); return; }
+        if (_vm.IsEyedropperMode) { ShowDropTip(p); return; }
+        HideDropTip();
         if (_vm.IsKnifeMode || _vm.IsScissorsMode)
         {
             if (_knife != null && e.LeftButton == MouseButtonState.Pressed && (p - _knife[^1]).Length * _zoom > 2) _knife.Add(p);
@@ -699,6 +703,7 @@ public partial class AnnotateView : UserControl
     {
         if (_stroking || _dragNode != null) return;
         _mouse = null;
+        HideDropTip();
         DrawLive();
     }
 
@@ -1098,7 +1103,7 @@ public partial class AnnotateView : UserControl
     private char? _guideNew;
     private double _guideNewPos;
 
-    private void OnScrolled(object sender, ScrollChangedEventArgs e) => DrawRulers();
+    private void OnScrolled(object sender, ScrollChangedEventArgs e) { ForgetSeen(); DrawRulers(); }
 
     /// <summary>A guide pulled out of a ruler: the top one gives a horizontal guide, the left one a vertical guide.</summary>
     private void OnRulerDown(object sender, MouseButtonEventArgs e)
@@ -1349,6 +1354,7 @@ public partial class AnnotateView : UserControl
         : _vm.IsTypeMode ? Cursors.IBeam
         : _vm.IsShapeMode ? Cursors.Cross
         : _vm.IsScissorsMode || _vm.IsKnifeMode ? Cursors.Cross
+        : _vm.IsEyedropperMode ? CursorFactory.Eyedropper
         : _vm.Tool is "entry" or "exit" ? Cursors.Cross : Cursors.None;
 
     private void SetHand(bool on)
@@ -1527,6 +1533,7 @@ public partial class AnnotateView : UserControl
             case "scissors": _vm.UseScissors(); break;
             case "knife": _vm.UseKnife(); break;
             case "artboard": _vm.UseArtboard(); break;
+            case "eyedropper": if (_vm.IsDesign) _vm.UseEyedropper(); break;
             default: _vm.UseShape(id); break;
         }
     }
@@ -1589,10 +1596,12 @@ public partial class AnnotateView : UserControl
     private void Draw()
     {
         _drawPending = false;
+        ForgetSeen();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         DrawScene();
         DrawLive();
         ShowPerf(sw.Elapsed.TotalMilliseconds);
+        PerfLog.Took("draw", sw.Elapsed.TotalMilliseconds);
     }
 
     // ---- speed: the picture is drawn once for everything that changed in one go (not once per change)

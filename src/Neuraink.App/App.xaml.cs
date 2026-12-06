@@ -785,6 +785,43 @@ public partial class App : Application
                     }, DispatcherPriority.ApplicationIdle);
                 }, DispatcherPriority.ContextIdle);
                 break;
+            case "eyedropper":
+                // the Eyedropper: a stroke picked takes the look of another (fill, stroke, its weight, the nib); then its options
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var d = vm.Design;
+                    vm.Go(d);
+                    d.NewDocument("Eyedropper", 900, 600, "white", 1);
+                    d.UseBrushCommand.Execute(null);
+                    Segment Stroke(double y)
+                    {
+                        var p0 = new Point(150, y);
+                        d.BeginStroke(p0, 1);
+                        for (int j = 1; j <= 40; j++) d.ExtendStroke(p0 + new Vector(j * 14, Math.Sin(j / 4.0) * 40), 0.6, 0.5);
+                        d.EndStroke(false, 1);
+                        return d.Ann.Segments[^1];
+                    }
+                    var a = Stroke(200);
+                    var b = Stroke(420);
+                    a.Fill = "#E53935"; a.StrokeColor = "#1E88E5"; a.StrokeWidth = 4; a.Opacity = 0.8;
+                    a.Brush = a.Brush!.Copy(); a.Brush.Size = 60; a.Brush.Angle = 30;
+                    d.UseSelect();
+                    d.Selection.Add(b);
+                    d.UseEyedropper();
+                    Check(d.Selection.Contains(b), "eyedropper: the picked stroke was let go when the tool was chosen");
+                    Check(d.DropFrom(a), "eyedropper: nothing was taken");
+                    Check(b.Fill == "#E53935" && b.StrokeColor == "#1E88E5" && b.StrokeWidth == 4 && b.Opacity == 0.8, $"eyedropper: the look was not given ({b.Fill} {b.StrokeColor} {b.StrokeWidth} {b.Opacity})");
+                    Check(b.Brush is { Size: 60, Angle: 30 } && !ReferenceEquals(b.Brush, a.Brush), "eyedropper: the nib was not given");
+                    // nothing picked: its colours become the ones to draw with
+                    d.Selection.Clear();
+                    d.DropFrom(a);
+                    Check(d.FillHex == "#E53935" && d.StrokeHex == "#1E88E5", "eyedropper: the colours to draw with did not follow");
+                    d.Selection.Add(b);
+                    FindView(window)?.FitNow();
+                    Dispatcher.BeginInvoke(() => new Views.EyedropperOptionsWindow(d.EyedropperOptions) { Owner = window }.Show(), DispatcherPriority.ApplicationIdle);
+                }, DispatcherPriority.ContextIdle);
+                break;
+
             case "perf":
                 // speed: a big document (6 artboards, 300 brush strokes) — a move of the mouse before (every drawing worked out and
                 // drawn again) and now (floating), artboards moved and copied, the lists made again, saved and read back
@@ -865,6 +902,9 @@ public partial class App : Application
                         Perf($"perf: read back in {t.ElapsedMilliseconds} ms");
                         Check(back?.Annotation?.Segments.Count == d.Ann.Segments.Count, "perf: the big document did not come back whole");
                         // opened (a new tab), then until the screen is free again (its first drawing done)
+                        Services.PerfLog.Start();
+                        System.Windows.Media.CompositionTarget.Rendering += FirstFrame;
+                        void FirstFrame(object? _, EventArgs __) => Services.PerfLog.Frame();
                         t.Restart();
                         // as File ▸ Open does: the shapes made ahead on every core while the file is read
                         if (back?.Annotation?.Segments is { } bs) Services.StrokeGeometry.Warm(bs);
@@ -873,7 +913,9 @@ public partial class App : Application
                         long opened = t.ElapsedMilliseconds;
                         Dispatcher.BeginInvoke(() =>
                         {
+                            System.Windows.Media.CompositionTarget.Rendering -= FirstFrame;
                             Perf($"perf: opened in {opened} ms (shapes made ahead {warm} ms), on the screen and free after {t.ElapsedMilliseconds} ms");
+                            Perf("perf: opening step by step — " + Services.PerfLog.Stop());
                             FindView(window)?.FitNow();
                         }, DispatcherPriority.ApplicationIdle);
                     }, DispatcherPriority.Background);

@@ -21,6 +21,7 @@ public static class ToolKeys
         new("scissors", "ToolName.scissors", "C"),
         new("knife", "ToolName.knife", "K"),
         new("artboard", "ToolName.artboard", "Shift+O"),
+        new("eyedropper", "ToolName.eyedropper", "I"),
         new(ShapeBuilder.Rectangle, "ToolName.rectangle", "M"),
         new(ShapeBuilder.Rounded, "ToolName.rounded", ""),
         new(ShapeBuilder.Ellipse, "ToolName.ellipse", "L"),

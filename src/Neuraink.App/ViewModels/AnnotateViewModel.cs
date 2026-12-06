@@ -520,6 +520,7 @@ public sealed partial class AnnotateViewModel : ObservableObject
             Ann.Id = id;
             Ann.File = item.File;
             if (string.IsNullOrWhiteSpace(Ann.Text)) Ann.Text = item.Text;
+            PerfLog.Mark("annotation read");
         }
         else Ann = tab.Ann!;
         tab.Ann = Ann;
@@ -530,10 +531,13 @@ public sealed partial class AnnotateViewModel : ObservableObject
         Drawing.Clear();
         if (!fresh) Drawing.AddRange(tab.Drawing.Select(d => new PenNode { A = d.A, In = d.In, Out = d.Out }));
         Image = Images.Load(item.PathOf(item.Png));
+        PerfLog.Mark("page image");
         _board = item.IsArtboard ? _main.Artboards.Get(item.Id) : null;
         if (!keep) { CurrentFrame = 0; FrameFocus = false; }
         RefreshFrames();
+        PerfLog.Mark("artboards");
         LoadPictures();
+        PerfLog.Mark("pictures");
         AdjustReference = false;
         NotifyReference();
         Original = _main.Settings.ShowOriginal ? Images.Load(item.PathOf(item.Thumb), 320) : null;
@@ -558,8 +562,11 @@ public sealed partial class AnnotateViewModel : ObservableObject
             _restoring = false;
             OnPropertyChanged(nameof(IsBrushTool)); OnPropertyChanged(nameof(IsPenTool));
         }
+        PerfLog.Mark("tool");
         Refresh();
+        PerfLog.Mark("lists");
         Opened?.Invoke();
+        PerfLog.Mark("opened");
     }
 
     private void RebuildChips()

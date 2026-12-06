@@ -59,6 +59,8 @@ public sealed class AppSettings
     public string DocPlatform { get; set; } = "Instagram";
     /// <summary>The ready sizes changed by hand (⋮ ▸ Edit size): "web/Web Large", "platforms/Instagram/Story", "home/Home.A4" → the size used instead.</summary>
     public Dictionary<string, DocPreset> DocOverrides { get; set; } = [];
+    /// <summary>Design Mode: what the Eyedropper (I) takes and gives (its options, double click on the tool).</summary>
+    public EyedropperOptions Eyedropper { get; set; } = new();
     /// <summary>Last picked accent colours (newest first, up to 6).</summary>
     public List<string> RecentAccents { get; set; } = [];
     /// <summary>Last colours picked in the colour window (newest first).</summary>
@@ -202,6 +204,27 @@ public static class SettingsStore
 }
 
 /// <summary>A size of New Document (Illustrator's presets): its name, width and height in its unit (px, pt, mm, cm, in).</summary>
+/// <summary>
+/// The Eyedropper's options (like Illustrator's): what it takes from a drawing clicked, what it gives to the ones picked, and
+/// how much of a picture it reads (1: the point; 3, 5: the average of a square round it).
+/// </summary>
+public sealed class EyedropperOptions
+{
+    public int Sample { get; set; } = 1;
+    public bool Opacity { get; set; } = true;
+    public bool FillColor { get; set; } = true;
+    public bool StrokeColor { get; set; } = true;
+    public bool StrokeWeight { get; set; } = true;
+    public bool Brush { get; set; } = true;
+    public bool Character { get; set; } = true;
+    public bool Paragraph { get; set; } = true;
+    public bool GiveAppearance { get; set; } = true;
+    public bool GiveCharacter { get; set; } = true;
+    public bool GiveParagraph { get; set; } = true;
+
+    public EyedropperOptions Copy() => (EyedropperOptions)MemberwiseClone();
+}
+
 public sealed class DocPreset
 {
     public string Name { get; set; } = "";

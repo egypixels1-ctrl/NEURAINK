@@ -671,4 +671,22 @@
     <sys:String x:Key="Preset.More">More</sys:String>
     <sys:String x:Key="Preset.Ratio">Ratio</sys:String>
     <sys:String x:Key="Preset.Changed">Changed — its own size: {0}</sys:String>
+    <sys:String x:Key="Tool.Eyedropper">Eyedropper (I): click a drawing to take its look (to the picked ones) · Shift+click: the colour seen · double click: options</sys:String>
+    <sys:String x:Key="ToolName.eyedropper">Eyedropper</sys:String>
+    <sys:String x:Key="Drop.Title">Eyedropper Options</sys:String>
+    <sys:String x:Key="Drop.Sample">Raster sample size:</sys:String>
+    <sys:String x:Key="Drop.Point">Point sample</sys:String>
+    <sys:String x:Key="Drop.Avg3">3 × 3 average</sys:String>
+    <sys:String x:Key="Drop.Avg5">5 × 5 average</sys:String>
+    <sys:String x:Key="Drop.Picks">Eyedropper picks up:</sys:String>
+    <sys:String x:Key="Drop.Applies">Eyedropper applies:</sys:String>
+    <sys:String x:Key="Drop.Appearance">Appearance</sys:String>
+    <sys:String x:Key="Drop.Transparency">Transparency</sys:String>
+    <sys:String x:Key="Drop.Fill">Fill</sys:String>
+    <sys:String x:Key="Drop.Stroke">Stroke</sys:String>
+    <sys:String x:Key="Drop.Color">Colour</sys:String>
+    <sys:String x:Key="Drop.Weight">Weight</sys:String>
+    <sys:String x:Key="Drop.Brush">Brush (nib)</sys:String>
+    <sys:String x:Key="Drop.Character">Character style</sys:String>
+    <sys:String x:Key="Drop.Paragraph">Paragraph style</sys:String>
 </ResourceDictionary>

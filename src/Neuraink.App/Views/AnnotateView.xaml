@@ -449,6 +449,24 @@
                         <!-- a blade -->
                         <Path Data="M2,17 L13,3 C15,1 18,2 17,5 L6,18 Z M13,3 L16,6" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="15" Height="17" Stretch="Uniform" />
                     </Button>
+                    <!-- Design Mode: the Eyedropper (I) — a double click opens its options -->
+                    <Button x:Name="EyedropperButton" Command="{Binding UseEyedropperCommand}" MouseDoubleClick="OnEyedropperOptions" ToolTip="{DynamicResource Tool.Eyedropper}"
+                            Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource RailButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsEyedropperMode}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource BrandSoftBrush}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BrandBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <!-- a glass tube with its bulb -->
+                        <Path Data="M2,29 L3.5,24.5 L15.5,12.5 L19.5,16.5 L7.5,28.5 Z M14,11 L21,18 M17.5,11 L23,5.5 C25,3.5 28.5,7 26.5,9 L21,14.5 Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              StrokeThickness="1.2" Width="17" Height="17" Stretch="Uniform" />
+                    </Button>
                     <!-- Design Mode: the Artboard tool (Shift+O) -->
                     <Button Command="{Binding UseArtboardCommand}" ToolTip="{DynamicResource Tool.Artboard}" Visibility="{Binding IsDesign, Converter={StaticResource BoolToVis}}">
                         <Button.Style>
