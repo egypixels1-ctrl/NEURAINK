@@ -21,14 +21,15 @@ public static class CursorFactory
     public static Cursor CopyArrow => _copy ??= Make(CopyGlyph, 1, 1) ?? Cursors.Arrow;
     private static Cursor? _dropper;
     /// <summary>The Eyedropper: its tip on the hot spot (bottom left).</summary>
-    public static Cursor Eyedropper => _dropper ??= Make(DropperGlyph, 2, 29) ?? Cursors.Cross;
+    public static Cursor Eyedropper => _dropper ??= Make(DropperGlyph, 3, 28) ?? Cursors.Cross;
 
-    /// <summary>The eyedropper's shape (a glass tube with its bulb), its tip at (2, 29) of a 32 × 32 picture.</summary>
-    public const string DropperPath = "M2,29 L3.5,24.5 L15.5,12.5 L19.5,16.5 L7.5,28.5 Z M14,11 L21,18 M17.5,11 L23,5.5 C25,3.5 28.5,7 26.5,9 L21,14.5 Z";
+    /// <summary>The eyedropper's shape (a glass tube with its bulb), its tip at (2.5, 21.5) — drawn 1.3 times bigger in the 32 × 32 pointer.</summary>
+    public const string DropperPath = "M2.5,21.5 L4,17 L12.5,8.5 L15.5,11.5 L7,20 Z M10,8 L13,5 L19,11 L16,14 Z M14.5,6.5 L17,4 C17.5,2 19.5,0.8 21.2,1.6 C23,2.4 23.4,4.8 21.8,6.6 L19.5,9.5 Z";
 
     private static void DropperGlyph(DrawingContext dc)
     {
-        var g = Geometry.Parse(DropperPath);
+        var g = Geometry.Parse(DropperPath).Clone();
+        g.Transform = new ScaleTransform(1.3, 1.3);
         dc.DrawGeometry(null, new Pen(Brushes.White, 3.2) { LineJoin = PenLineJoin.Round }, g);
         dc.DrawGeometry(Brushes.Black, new Pen(Brushes.Black, 1.3) { LineJoin = PenLineJoin.Round }, g);
     }

@@ -76,8 +76,72 @@ public static class StrokeGeometry
         var pts = fidelity > 0 ? Smooth(raw, fidelity) : raw;
         var sweep = new NibSweep(tip);
         foreach (var p in pts) sweep.Add(p);
-        sweep.Group.Freeze();
-        return sweep.Group;
+        return Pack(sweep.Group);
+    }
+
+    /// <summary>
+    /// A finished stroke as one shape (instead of a group of a hundred ellipses and pieces, each a separate thing on the
+    /// screen): the same figures, the same filling, many times lighter for the screen to take in (a big document shows at once).
+    /// </summary>
+    public static Geometry Pack(GeometryGroup group)
+    {
+        try
+        {
+            var sg = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var g = sg.Open())
+            {
+                foreach (var child in group.Children)
+                {
+                    if (child is EllipseGeometry e)
+                    {
+                        var m = e.Transform?.Value ?? Matrix.Identity;
+                        AddEllipse(g, e.Center, e.RadiusX, e.RadiusY, m);
+                        continue;
+                    }
+                    var pg = PathGeometry.CreateFromGeometry(child);
+                    foreach (var f in pg.Figures)
+                    {
+                        g.BeginFigure(f.StartPoint, f.IsFilled, f.IsClosed);
+                        foreach (var seg in f.Segments)
+                            switch (seg)
+                            {
+                                case LineSegment l: g.LineTo(l.Point, true, false); break;
+                                case PolyLineSegment pl: g.PolyLineTo(pl.Points, true, false); break;
+                                case BezierSegment b: g.BezierTo(b.Point1, b.Point2, b.Point3, true, false); break;
+                                case PolyBezierSegment pb: g.PolyBezierTo(pb.Points, true, false); break;
+                                case QuadraticBezierSegment q: g.QuadraticBezierTo(q.Point1, q.Point2, true, false); break;
+                                case PolyQuadraticBezierSegment pq: g.PolyQuadraticBezierTo(pq.Points, true, false); break;
+                                case ArcSegment a: g.ArcTo(a.Point, a.Size, a.RotationAngle, a.IsLargeArc, a.SweepDirection, true, false); break;
+                            }
+                    }
+                }
+            }
+            sg.Freeze();
+            return sg;
+        }
+        catch
+        {
+            // as it was
+            if (!group.IsFrozen) group.Freeze();
+            return group;
+        }
+    }
+
+    /// <summary>An ellipse in four curves, turning the same way as the ellipses of the nib (their overlaps fill, not cancel).</summary>
+    private static void AddEllipse(StreamGeometryContext g, Point c, double rx, double ry, Matrix m)
+    {
+        const double k = 0.5522847498;
+        Point At(double t) => m.Transform(new Point(c.X + rx * Math.Cos(t), c.Y + ry * Math.Sin(t)));
+        Vector Dir(double t) => m.Transform(new Vector(-rx * Math.Sin(t), ry * Math.Cos(t)));
+        double step = Math.PI / 2;
+        var quad = new[] { At(0), At(step), At(2 * step), At(3 * step) };
+        int dir = Math.Sign(SignedArea(quad)) == EllipseTurn ? 1 : -1;
+        g.BeginFigure(At(0), true, true);
+        for (int i = 0; i < 4; i++)
+        {
+            double t0 = dir * i * step, t1 = dir * (i + 1) * step;
+            g.BezierTo(At(t0) + dir * k * Dir(t0), At(t1) - dir * k * Dir(t1), At(t1), true, false);
+        }
     }
 
     /// <summary>
@@ -534,8 +598,7 @@ public static class StrokeGeometry
         }
         end.Freeze();
         sweep.Group.Children.Add(end);
-        sweep.Group.Freeze();
-        return sweep.Group;
+        return Pack(sweep.Group);
     }
 
     private sealed record Cached(string Key, Geometry Geometry)
