@@ -38,7 +38,7 @@ public sealed partial class AnnotateViewModel
     /// <summary>The drawing the Eyedropper would take from at a point (null: none; then the colour seen is taken).</summary>
     public Segment? DropSource(Point p, double tol) => HitAny(p, tol);
 
-    private static string FillOf(Segment s)
+    private static string DropFillOf(Segment s)
     {
         string? f = s.Fill;
         if (s.TextObj is { } t)
@@ -57,7 +57,7 @@ public sealed partial class AnnotateViewModel
     {
         var o = EyedropperOptions;
         var targets = DropTargets().Where(t => !ReferenceEquals(t, src)).ToList();
-        string fill = FillOf(src);
+        string fill = DropFillOf(src);
         string stroke = src.StrokeColor is { } sc ? Norm(sc) ?? None : None;
         double? weight = src.StrokeColor != null ? src.StrokeWidth : null;
         var srcText = src.TextObj;
